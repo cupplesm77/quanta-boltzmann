@@ -423,15 +423,23 @@ def run_equilibrium_sampling(
 # =============================================================================
 # Lattice geometry and conserved total. Large defaults are intentional: they
 # suppress finite-size noise but require substantial memory and runtime.
-Lx = 100
-Ly = 100
+
+# Perform relaxation experiments
+relax_flag = False
+
+# Lattice setup
+Lx = 10000
+Ly = 10000
 M = Lx * Ly
 Q = M                         # density rho = Q/M = 1
 rho = Q / M
 
 # Each value is now an independent relaxation experiment.
 # num_sweeps = [1, 10, 100, 500, 1000, 2000, 5000]
-num_sweeps = [1, 10, 20, 30, 40, 50, 70]
+# num_sweeps = [1, 10, 50, 100, 150, 200, 300]
+# num_sweeps = [1, 2, 5, 10, 15, 25, 50, 100]
+num_sweeps = [1, 5, 25, 50, 70, 100]
+# num_sweeps = [1, 100]
 
 # Construct one pristine reference state. Every independent relaxation case
 # receives a copy so case duration, rather than inherited history, is compared.
@@ -473,13 +481,15 @@ for case_index, total_sweeps in enumerate(num_sweeps):
     assert boltz_array.shape == (Lx, Ly)
     assert boltz_array.size == M
     assert boltz_array.sum() == Q
+    
     assert boltz_array.min() >= 0
     assert distance_data.size == total_sweeps + 1
     assert np.isclose(distance_data[0], equillibrium_dist(boltz_array0, rho))
 
     print(f"Runtime: {elapsed_time:.3f} seconds")
-    print(f"D(0):                 {distance_data[0]:.6f}")
+    print(f"D(0):    {distance_data[0]:.6f}")
     print(f"D({total_sweeps:,} sweeps): {distance_data[-1]:.6f}")
+    print(f"time-per-sweep({elapsed_time/total_sweeps:,} seconds/sweep) ")
 
 
 # -----------------------------------------------------------------------------
@@ -491,87 +501,89 @@ for case_index, total_sweeps in enumerate(num_sweeps):
 #
 # These are intentionally plain, user-adjustable controls.  In particular,
 # sample_interval_sweeps can later be changed after we study autocorrelation.
-equilibration_sweeps = num_sweeps[-1]
-sample_interval_sweeps = 5
-num_equilibrium_samples = 300
-max_recorded_n = 26
-sampling_seed = boltz_seed + 1000
 
-equilibrium_array = boltz_array0.copy()
-print()
-print("CHECK: Beginning equilibrium-fluctuation sampling experiment")
-print(f"Equilibration period: {equilibration_sweeps:,} sweeps")
-print(f"Sampling interval:    {sample_interval_sweeps:,} sweep(s)")
-print(f"Samples requested:    {num_equilibrium_samples:,}")
+if relax_flag:
+    equilibration_sweeps = num_sweeps[-1]
+    sample_interval_sweeps = 5
+    num_equilibrium_samples = 500
+    max_recorded_n = 40
+    sampling_seed = boltz_seed + 1000
 
-# start timer
-sampling_start = perf_counter()
+    equilibrium_array = boltz_array0.copy()
+    print()
+    print("CHECK: Beginning equilibrium-fluctuation sampling experiment")
+    print(f"Equilibration period: {equilibration_sweeps:,} sweeps")
+    print(f"Sampling interval:    {sample_interval_sweeps:,} sweep(s)")
+    print(f"Samples requested:    {num_equilibrium_samples:,}")
 
-# run the equillibrium sampling routine
-(
-    # returns:
-    # boltz_array : numpy.ndarray
-    # sweep_numbers : numpy.ndarray
-    # distances : numpy.ndarray
-    # occupation_history : numpy.ndarray
-    #     Integer array of shape ``(num_samples, max_recorded_n + 1)``.
-    # overflow_history : numpy.ndarray
-    equilibrium_array,                  # Final lattice microstate.
-    equilibrium_sample_sweeps,          # Integer sweep number associated with each saved measurement.
-    equilibrium_sample_distances,       # Total-variation distance D(t) at each saved measurement.
-    equilibrium_counts,                 # Entry ``[i, n]`` is the number of sites with occupation ``n`` in sample ``i``
-    equilibrium_overflow,               # Number of sites above ``max_recorded_n`` in each sample.
-) = run_equilibrium_sampling(
-    equilibrium_array,
-    equilibration_sweeps,
-    sample_interval_sweeps,
-    num_equilibrium_samples,
-    sampling_seed,
-    rho,
-    max_recorded_n,
-)
-# end timer
-sampling_elapsed = perf_counter() - sampling_start
+    # start timer
+    sampling_start = perf_counter()
 
-# Conservation checks are kept close to data generation so a corrupted run is
-# rejected before its measurements are written to disk.
-assert equilibrium_array.sum() == Q
-assert equilibrium_array.min() >= 0
-assert np.all(equilibrium_counts.sum(axis=1) + equilibrium_overflow == M)
+    # run the equillibrium sampling routine
+    (
+        # returns:
+        # boltz_array : numpy.ndarray
+        # sweep_numbers : numpy.ndarray
+        # distances : numpy.ndarray
+        # occupation_history : numpy.ndarray
+        #     Integer array of shape ``(num_samples, max_recorded_n + 1)``.
+        # overflow_history : numpy.ndarray
+        equilibrium_array,                  # Final lattice microstate.
+        equilibrium_sample_sweeps,          # Integer sweep number associated with each saved measurement.
+        equilibrium_sample_distances,       # Total-variation distance D(t) at each saved measurement.
+        equilibrium_counts,                 # Entry ``[i, n]`` is the number of sites with occupation ``n`` in sample ``i``
+        equilibrium_overflow,               # Number of sites above ``max_recorded_n`` in each sample.
+    ) = run_equilibrium_sampling(
+        equilibrium_array,
+        equilibration_sweeps,
+        sample_interval_sweeps,
+        num_equilibrium_samples,
+        sampling_seed,
+        rho,
+        max_recorded_n,
+    )
+    # end timer
+    sampling_elapsed = perf_counter() - sampling_start
 
-# Write RAW equilibrium observations only.  Statistical comparisons (mean,
-# variance, Fano factor, autocorrelation, Poisson tests) belong in a separate
-# analysis program so the simulation remains a clean data-producing engine.
-#
-# Trim unused high-n columns while retaining every occupation actually observed
-# when it lies within max_recorded_n.  The overflow column remains as a guard.
-occupied_columns = np.where(equilibrium_counts.sum(axis=0) > 0)[0]
-highest_recorded_n = int(occupied_columns[-1]) if occupied_columns.size else 0
-counts_to_save = equilibrium_counts[:, :highest_recorded_n + 1]
+    # Conservation checks are kept close to data generation so a corrupted run is
+    # rejected before its measurements are written to disk.
+    assert equilibrium_array.sum() == Q
+    assert equilibrium_array.min() >= 0
+    assert np.all(equilibrium_counts.sum(axis=1) + equilibrium_overflow == M)
 
-output_data = np.column_stack((
-    equilibrium_sample_sweeps,
-    equilibrium_sample_distances,
-    counts_to_save,
-    equilibrium_overflow,
-))
-header_columns = ["sweep", "D_t"]
-header_columns += [f"N_{n}" for n in range(highest_recorded_n + 1)]
-header_columns += [f"N_gt_{max_recorded_n}"]
-np.savetxt(
-    "equilibrium_bin_counts.csv",
-    output_data,
-    delimiter=",",
-    header=",".join(header_columns),
-    comments="",
-    fmt=["%d", "%.12g"] + ["%d"] * (counts_to_save.shape[1] + 1),
-)
+    # Write RAW equilibrium observations only.  Statistical comparisons (mean,
+    # variance, Fano factor, autocorrelation, Poisson tests) belong in a separate
+    # analysis program so the simulation remains a clean data-producing engine.
+    #
+    # Trim unused high-n columns while retaining every occupation actually observed
+    # when it lies within max_recorded_n.  The overflow column remains as a guard.
+    occupied_columns = np.where(equilibrium_counts.sum(axis=0) > 0)[0]
+    highest_recorded_n = int(occupied_columns[-1]) if occupied_columns.size else 0
+    counts_to_save = equilibrium_counts[:, :highest_recorded_n + 1]
 
-print(f"Sampling runtime:     {sampling_elapsed:.3f} seconds")
-print(f"Samples written:      {num_equilibrium_samples:,}")
-print(f"Highest saved n:      {highest_recorded_n}")
-print(f"Maximum overflow:     {equilibrium_overflow.max():,} site(s)")
-print("Data file:            equilibrium_bin_counts.csv")
+    output_data = np.column_stack((
+        equilibrium_sample_sweeps,
+        equilibrium_sample_distances,
+        counts_to_save,
+        equilibrium_overflow,
+    ))
+    header_columns = ["sweep", "D_t"]
+    header_columns += [f"N_{n}" for n in range(highest_recorded_n + 1)]
+    header_columns += [f"N_gt_{max_recorded_n}"]
+    np.savetxt(
+        "equilibrium_bin_counts.csv",
+        output_data,
+        delimiter=",",
+        header=",".join(header_columns),
+        comments="",
+        fmt=["%d", "%.12g"] + ["%d"] * (counts_to_save.shape[1] + 1),
+    )
+
+    print(f"Sampling runtime:     {sampling_elapsed:.3f} seconds")
+    print(f"Samples written:      {num_equilibrium_samples:,}")
+    print(f"Highest saved n:      {highest_recorded_n}")
+    print(f"Maximum overflow:     {equilibrium_overflow.max():,} site(s)")
+    print("Data file:            equilibrium_bin_counts.csv")
 
 # =============================================================================
 # Diagnostic graphics

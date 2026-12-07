@@ -180,7 +180,7 @@ def initialize_boltzmann(Q, Lx, Ly):
     return boltzmann
 
 
-def equillibrium_dist(boltz_array, rho):
+def equilibrium_dist(boltz_array, rho):
     """Calculate total-variation distance from geometric equilibrium.
 
     Parameters
@@ -202,7 +202,7 @@ def equillibrium_dist(boltz_array, rho):
 
     Notes
     -----
-    The historical function name contains ``equillibrium``. It is retained to
+    The historical function name contains ``equilibrium``. It is retained to
     avoid changing existing calls and saved study material.
     """
     counts = np.bincount(boltz_array.ravel())
@@ -464,17 +464,18 @@ def main():
     relax_flag = False
 
     # Lattice setup
-    Lx = 10000
-    Ly = 10000
+    Lx = 10
+    Ly = 10
     M = Lx * Ly
-    Q = M                         # density rho = Q/M = 1
-    rho = Q / M
+    Q = M
+    rho = Q / M        # density rho = Q/M = 1
 
     # Each value is now an independent relaxation experiment.
-    # num_sweeps = [1, 10, 100, 500, 1000, 2000, 5000]
+    num_sweeps = [1, 2, 100, 1000, 10_000, 100_000]
+    # num_sweeps = [1, 2, 10, 100, 10_000, 1_000_000]
     # num_sweeps = [1, 10, 50, 100, 150, 200, 300]
     # num_sweeps = [1, 2, 5, 10, 15, 25, 50, 100]
-    num_sweeps = [1, 5, 25, 50, 70, 100]
+    # num_sweeps = [1, 5, 25, 50, 70, 100]
     # num_sweeps = [25, 25, 25, 25, 25, 25]
 
     # Construct one pristine reference state. Every independent relaxation case
@@ -487,6 +488,7 @@ def main():
     # Number of independent relaxation cases allowed to run simultaneously.
     # Start with 6 for the six cases below; reduce this value to benchmark 1, 2, or 4.
     # num_workers = min(6, len(num_sweeps))
+    # num_workers = 6
     num_workers = 6
 
     # Results remain in memory for plotting after all independent runs complete.
@@ -527,7 +529,7 @@ def main():
         final_snapshots.append(boltz_array)
         distance_histories.append(distance_data)
 
-        assert np.isclose(distance_data[0], equillibrium_dist(boltz_array0, rho))
+        assert np.isclose(distance_data[0], equilibrium_dist(boltz_array0, rho))
 
         print()
         print(f"CHECK: Completed independent {total_sweeps:,}-sweep case")
@@ -566,7 +568,7 @@ def main():
         # start timer
         sampling_start = perf_counter()
 
-        # run the equillibrium sampling routine
+        # run the equilibrium sampling routine
         (
             # returns:
             # boltz_array : numpy.ndarray
@@ -716,7 +718,10 @@ def main():
     ax3.xaxis.set_major_locator(MaxNLocator(integer=True))
     ax3.set_xlabel("Number (n) of particles at a site")
     ax3.set_ylabel("Number (N) of sites with n particles")
-    ax3.set_title(f"Final particle-count distribution ({num_sweeps[-1]:,}-sweep run)")
+    ax3.set_title(
+        f"Final particle-count distribution ({num_sweeps[-1]:,}-sweep run)\n"
+        f"M = {M:,} lattice sites, Q = {Q:,} quanta"
+    )
 
     plt.show()
 

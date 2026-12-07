@@ -179,7 +179,7 @@ def initialize_boltzmann(Q, Lx, Ly):
     return boltzmann
 
 
-def equillibrium_dist(boltz_array, rho):
+def equilibrium_dist(boltz_array, rho):
     """Calculate total-variation distance from geometric equilibrium.
 
     Parameters
@@ -201,7 +201,7 @@ def equillibrium_dist(boltz_array, rho):
 
     Notes
     -----
-    The historical function name contains ``equillibrium``. It is retained to
+    The historical function name contains ``equilibrium``. It is retained to
     avoid changing existing calls and saved study material.
     """
     counts = np.bincount(boltz_array.ravel())
@@ -428,8 +428,8 @@ def run_equilibrium_sampling(
 relax_flag = False
 
 # Lattice setup
-Lx = 10000
-Ly = 10000
+Lx = 71
+Ly = 71
 M = Lx * Ly
 Q = M                         # density rho = Q/M = 1
 rho = Q / M
@@ -438,7 +438,7 @@ rho = Q / M
 # num_sweeps = [1, 10, 100, 500, 1000, 2000, 5000]
 # num_sweeps = [1, 10, 50, 100, 150, 200, 300]
 # num_sweeps = [1, 2, 5, 10, 15, 25, 50, 100]
-num_sweeps = [1, 5, 25, 50, 70, 100]
+num_sweeps = [1, 5, 100, 200, 500, 5_000, 10_000]
 # num_sweeps = [1, 100]
 
 # Construct one pristine reference state. Every independent relaxation case
@@ -484,7 +484,7 @@ for case_index, total_sweeps in enumerate(num_sweeps):
     
     assert boltz_array.min() >= 0
     assert distance_data.size == total_sweeps + 1
-    assert np.isclose(distance_data[0], equillibrium_dist(boltz_array0, rho))
+    assert np.isclose(distance_data[0], equilibrium_dist(boltz_array0, rho))
 
     print(f"Runtime: {elapsed_time:.3f} seconds")
     print(f"D(0):    {distance_data[0]:.6f}")
@@ -519,7 +519,7 @@ if relax_flag:
     # start timer
     sampling_start = perf_counter()
 
-    # run the equillibrium sampling routine
+    # run the equilibrium sampling routine
     (
         # returns:
         # boltz_array : numpy.ndarray
@@ -669,6 +669,9 @@ ax3.set_yscale("log")
 ax3.xaxis.set_major_locator(MaxNLocator(integer=True))
 ax3.set_xlabel("Number (n) of particles at a site")
 ax3.set_ylabel("Number (N) of sites with n particles")
-ax3.set_title(f"Final particle-count distribution ({num_sweeps[-1]:,}-sweep run)")
+ax3.set_title(
+    f"Final particle-count distribution ({num_sweeps[-1]:,}-sweep run)\n"
+    f"M = {M:,} lattice sites, Q = {Q:,} quanta"
+)
 
 plt.show()

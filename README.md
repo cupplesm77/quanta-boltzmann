@@ -139,8 +139,3 @@ merge the useful sections rather than replacing the parent files blindly. The
 simulation should inherit the parent repository's license unless you explicitly
 choose a different arrangement.
 
-## Known naming note
-
-The helper name `equillibrium_dist` preserves an early spelling used in the
-study code. It remains unchanged to avoid disrupting existing calls and notes.
-A future cleanup could rename it to `equilibrium_dist` in a dedicated commit.

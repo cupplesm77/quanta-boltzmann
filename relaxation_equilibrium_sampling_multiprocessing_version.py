@@ -199,22 +199,55 @@ def equilibrium_dist(boltz_array, rho):
         distribution and the infinite-support geometric distribution. The
         exact theoretical tail above the largest observed occupation is
         included in the result.
-
-    Notes
-    -----
-    The historical function name contains ``equilibrium``. It is retained to
-    avoid changing existing calls and saved study material.
     """
+
+    # counts : numpy.ndarray, 1-D integer array, shape (K + 1,)
+    #     Occupation histogram of the lattice, where K is the largest
+    #     occupation number currently present in boltz_array.
+    #     counts[n] is the number of lattice sites containing exactly n quanta.
     counts = np.bincount(boltz_array.ravel())
+
+    # p_measured : numpy.ndarray, 1-D float array, shape (K + 1,)
+    #     Measured probability distribution of site occupations.
+    #     p_measured[n] is the fraction of all lattice sites containing
+    #     exactly n quanta. Its entries sum to 1.
     p_measured = counts / boltz_array.size
+
+    # n : numpy.ndarray, 1-D integer array, shape (K + 1,)
+    #     Occupation-number values corresponding to the histogram bins:
+    #     n = [0, 1, 2, ..., K].
     n = np.arange(counts.size)
+
+    # ratio : float scalar
+    #     Geometric-distribution ratio rho / (1 + rho).
+    #     For rho >= 0, 0 <= ratio < 1.
     ratio = rho / (1.0 + rho)
+
+    # p_equilibrium : numpy.ndarray, 1-D float array, shape (K + 1,)
+    #     Theoretical geometric equilibrium probabilities evaluated for
+    #     the occupation numbers n = 0, 1, ..., K.
+    #     p_equilibrium[n] is the theoretical probability that a site
+    #     contains exactly n quanta.
     p_equilibrium = (1.0 / (1.0 + rho)) * ratio**n
 
-    # p_measured is zero above the largest observed occupation.
-    # Add the exact geometric probability remaining in that tail.
+    # equilibrium_tail : float scalar
+    #     Total theoretical equilibrium probability for occupation numbers
+    #     greater than K, where K is the largest occupation currently
+    #     observed in boltz_array.
+    #     Since counts.size = K + 1, this is
+    #         sum_{n=K+1}^infinity p_n = ratio**(K + 1).
     equilibrium_tail = ratio**counts.size
-    return 0.5 * (np.abs(p_measured - p_equilibrium).sum() + equilibrium_tail)
+
+    # Return value : float scalar
+    #     Total-variation distance D(t) between the measured occupation
+    #     distribution and the full infinite-support geometric equilibrium
+    #     distribution. The first term compares occupations 0 through K;
+    #     equilibrium_tail accounts exactly for all occupations above K,
+    #     for which the measured probability is zero.
+    return 0.5 * (
+        np.abs(p_measured - p_equilibrium).sum()
+        + equilibrium_tail
+    )
 
 
 @njit
@@ -464,8 +497,8 @@ def main():
     relax_flag = False
 
     # Lattice setup
-    Lx = 10
-    Ly = 10
+    Lx = 25
+    Ly = 25
     M = Lx * Ly
     Q = M
     rho = Q / M        # density rho = Q/M = 1

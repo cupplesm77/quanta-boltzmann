@@ -22,12 +22,15 @@ Notes
 A sweep is defined as ``M`` attempted single-quantum transfers. Random seeds
 are fixed for reproducibility. The primary numerical kernels use Numba's
 ``@njit`` decorator and therefore incur compilation overhead on their first
-call in a Python process.
+call in a Python process. Independent relaxation cases run directly in the
+main process when ``num_workers == 1`` and use ``ProcessPoolExecutor`` only
+when more than one worker is requested.
 """
 
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
+from matplotlib.lines import Line2D
 from numba import njit
 from concurrent.futures import ProcessPoolExecutor
 from time import perf_counter
@@ -35,11 +38,14 @@ from time import perf_counter
 boltz_seed = 78781
 
 
+import numpy.typing as npt
+
+
 @njit
 def run_simulation_with_snapshots(
-        boltz_array,
-        snapshot_iterations,
-        seed=boltz_seed,
+        boltz_array: npt.NDArray[np.int64],
+        snapshot_iterations: npt.NDArray[np.int64],
+        seed: int = boltz_seed,
 ):
     """
     Simulate random energy quanta exchange on a 2D lattice with snapshot logging.
@@ -452,6 +458,120 @@ def run_equilibrium_sampling(
         overflow_history,
     )
 
+def plot_equilibrium_ratio_diagnostic(
+        occupation_history,
+        sample_sweeps,
+        M,
+        Q,
+        rho,
+        sample_interval_sweeps,
+        cutoff_n=7,
+):
+    """Plot the observed/theoretical equilibrium count ratio by occupation bin.
+
+    The diagnostic is R_n = mean(N_n observed) / N_n theoretical, where
+    N_n theoretical = M p_n and p_n is the geometric equilibrium law.  The complete saved equilibrium measurement record is used.  Any desired burn-in
+    is therefore an explicit experiment choice made before sampling begins.
+
+    The cutoff is a visual boundary only.  It does not discard tail data.
+    Error bars are ordinary standard errors of the sampled N_n values divided by
+    N_n theoretical.  They are not yet corrected for serial autocorrelation.
+    """
+    if occupation_history.ndim != 2:
+        raise ValueError("occupation_history must be a two-dimensional array")
+    if occupation_history.shape[0] != sample_sweeps.size:
+        raise ValueError("occupation_history rows must match sample_sweeps")
+    if occupation_history.shape[0] < 2:
+        raise ValueError("at least two equilibrium samples are required")
+    if cutoff_n < 0:
+        raise ValueError("cutoff_n must be nonnegative")
+
+    # Use the complete saved sampling record.  Earlier versions discarded the
+    # first half as an implicit burn-in period.  We now keep every saved sample
+    # so that burn-in/equilibration is an explicit experimental choice rather
+    # than something silently imposed by the plotting routine.
+    analysis_counts = occupation_history
+    analysis_sweeps = sample_sweeps
+    number_of_analysis_samples = analysis_counts.shape[0]
+
+    # Calculate the geometric equilibrium expectation for every recorded bin.
+    # N_n_theory is an expected number of sites, not merely a probability.
+    n_values = np.arange(occupation_history.shape[1], dtype=np.int64)
+    geometric_ratio = rho / (1.0 + rho)
+    p_n_theory = (1.0 / (1.0 + rho)) * geometric_ratio**n_values
+    N_n_theory = M * p_n_theory
+
+    # Calculate the sample mean and ordinary standard error for each observed
+    # occupation-bin count.  Division by theory puts both on the R_n scale.
+    mean_observed_counts = analysis_counts.mean(axis=0)
+    sem_observed_counts = analysis_counts.std(axis=0, ddof=1) / np.sqrt(
+        number_of_analysis_samples
+    )
+    R_n = mean_observed_counts / N_n_theory
+    R_n_sem = sem_observed_counts / N_n_theory
+
+    # Keep every bin observed at least once in the complete sampling record.
+    # Filled markers
+    # identify the main bins; open markers identify the sparse tail.
+    observed_at_least_once = analysis_counts.sum(axis=0) > 0
+    main_bins = observed_at_least_once & (n_values <= cutoff_n)
+    tail_bins = observed_at_least_once & (n_values > cutoff_n)
+
+    fig, ax = plt.subplots(figsize=(11, 6.5), constrained_layout=True)
+
+    # Main bins: filled blue circles.
+    ax.errorbar(
+        n_values[main_bins], R_n[main_bins], yerr=R_n_sem[main_bins],
+        marker="o", linestyle="None", markersize=6, capsize=3,
+        color="tab:blue", markerfacecolor="tab:blue",
+        markeredgecolor="tab:blue", zorder=3,
+    )
+
+    # Tail bins: open orange circles using the same axes and uncertainty measure.
+    ax.errorbar(
+        n_values[tail_bins], R_n[tail_bins], yerr=R_n_sem[tail_bins],
+        marker="o", linestyle="None", markersize=6, capsize=3,
+        color="tab:orange", markerfacecolor="none",
+        markeredgecolor="tab:orange", zorder=3,
+    )
+
+    # R_n = 1 is exact agreement with the geometric equilibrium expectation.
+    ax.axhline(1.0, color="black", linewidth=1.2, linestyle="--", zorder=1)
+
+    # Place the cutoff guide between the final main bin and first tail bin.
+    ax.axvline(cutoff_n + 0.5, color="0.45", linewidth=1.0,
+               linestyle=":", zorder=1)
+
+    # Explicit handles preserve a clear legend even when a run contains no
+    # observed bins in one of the two categories.
+    legend_handles = [
+        Line2D([0], [0], marker="o", linestyle="None", color="tab:blue",
+               markerfacecolor="tab:blue", markeredgecolor="tab:blue",
+               label=f"Main bins: n <= {cutoff_n}"),
+        Line2D([0], [0], marker="o", linestyle="None", color="tab:orange",
+               markerfacecolor="none", markeredgecolor="tab:orange",
+               label=f"Sparse-tail bins: n > {cutoff_n}"),
+        Line2D([0], [0], color="black", linestyle="--", linewidth=1.2,
+               label="Theoretical agreement: R_n = 1"),
+    ]
+    ax.legend(handles=legend_handles, loc="best", frameon=True)
+
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_xlabel("Site occupation number, n (quanta at a site)")
+    ax.set_ylabel(
+        r"Equilibrium count ratio, $R_n = \langle N_n \rangle_{obs} / N_{n,theory}$"
+    )
+    ax.set_title(
+        "Equilibrium occupation-bin diagnostic: observed / geometric theory\n"
+        f"M = {M:,} sites, Q = {Q:,} quanta, rho = Q/M = {rho:.6g}  |  "
+        f"all samples: {number_of_analysis_samples:,}, "
+        f"sweeps {analysis_sweeps[0]:,}-{analysis_sweeps[-1]:,}, "
+        f"spacing = {sample_interval_sweeps:,} sweep(s)"
+    )
+    ax.grid(True, alpha=0.25)
+    return fig, ax
+
+
 def warm_relaxation_worker():
     """Compile the Numba relaxation kernel once in each worker process."""
     warmup = np.ones((2, 5), dtype=np.int64)
@@ -459,7 +579,7 @@ def warm_relaxation_worker():
 
 
 def run_relaxation_case(case_arguments):
-    """Run one independent relaxation case in a worker process."""
+    """Run one independent relaxation case in the current process."""
     case_index, total_sweeps, Lx, Ly, Q, rho = case_arguments
     M = Lx * Ly
     run_seed = boltz_seed + case_index
@@ -486,6 +606,42 @@ def run_relaxation_case(case_arguments):
     return case_index, total_sweeps, elapsed_time, boltz_array, distance_data
 
 
+def run_relaxation_cases(case_arguments, num_workers):
+    """Run independent relaxation cases serially or with multiple processes.
+
+    Parameters
+    ----------
+    case_arguments : list of tuple
+        Arguments for each independent relaxation case.
+    num_workers : int
+        Number of worker processes requested. A value of 1 bypasses
+        ProcessPoolExecutor and runs directly in the main process.
+
+    Returns
+    -------
+    list
+        Results in the same order as case_arguments.
+
+    Notes
+    -----
+    Serial mode avoids process-pool startup, shutdown, and interprocess-transfer
+    overhead. Parallel mode retains executor.map so result ordering is stable.
+    """
+    if num_workers < 1:
+        raise ValueError("num_workers must be at least 1")
+
+    if num_workers == 1:
+        # Compile once in the main process before the timed cases begin.
+        warm_relaxation_worker()
+        return [run_relaxation_case(arguments) for arguments in case_arguments]
+
+    with ProcessPoolExecutor(
+            max_workers=num_workers,
+            initializer=warm_relaxation_worker,
+    ) as executor:
+        return list(executor.map(run_relaxation_case, case_arguments))
+
+
 def main():
     # =============================================================================
     # User-adjustable experiment configuration
@@ -493,20 +649,28 @@ def main():
     # Lattice geometry and conserved total. Large defaults are intentional: they
     # suppress finite-size noise but require substantial memory and runtime.
 
-    # Perform relaxation experiments
-    relax_flag = False
+    # Run the long equilibrium-sampling experiment and build its diagnostic.
+    # Set this to False when you want only the independent relaxation cases.
+    equilibrium_sampling_flag = True
 
     # Lattice setup
-    Lx = 25
-    Ly = 25
+    Lx = 600
+    Ly = 600
     M = Lx * Ly
     Q = M
     rho = Q / M        # density rho = Q/M = 1
 
+    # User-selected visual cutoff for the equilibrium ratio diagnostic.  For a
+    # significant lattice (our present working threshold is M >= 250,000), n = 7
+    # is the provisional default.  Keep it user-adjustable because the useful
+    # boundary will be tested experimentally and small lattices have stronger
+    # finite-size fluctuations.
+    diagnostic_cutoff_n = 7
+
     # Each value is now an independent relaxation experiment.
-    num_sweeps = [1, 2, 100, 1000, 10_000, 100_000]
+    # num_sweeps = [1, 2, 100, 1000, 10_000, 100_000]
     # num_sweeps = [1, 2, 10, 100, 10_000, 1_000_000]
-    # num_sweeps = [1, 10, 50, 100, 150, 200, 300]
+    num_sweeps = [1, 2, 5, 10, 20, 50]
     # num_sweeps = [1, 2, 5, 10, 15, 25, 50, 100]
     # num_sweeps = [1, 5, 25, 50, 70, 100]
     # num_sweeps = [25, 25, 25, 25, 25, 25]
@@ -521,8 +685,8 @@ def main():
     # Number of independent relaxation cases allowed to run simultaneously.
     # Start with 6 for the six cases below; reduce this value to benchmark 1, 2, or 4.
     # num_workers = min(6, len(num_sweeps))
-    # num_workers = 6
     num_workers = 6
+    # num_workers = 1
 
     # Results remain in memory for plotting after all independent runs complete.
     final_snapshots = []
@@ -535,20 +699,17 @@ def main():
     ]
 
     print()
+    if num_workers == 1:
+        execution_description = "serially in the main process"
+    else:
+        execution_description = f"with {num_workers} worker processes"
     print(
         f"CHECK: Launching {len(num_sweeps)} independent relaxation cases "
-        f"with {num_workers} worker processes"
+        f"{execution_description}"
     )
+
     batch_start_time = perf_counter()
-
-    # executor.map preserves the order of num_sweeps even though the cases execute
-    # concurrently and finish at different times.
-    with ProcessPoolExecutor(
-            max_workers=num_workers,
-            initializer=warm_relaxation_worker,
-    ) as executor:
-        relaxation_results = list(executor.map(run_relaxation_case, case_arguments))
-
+    relaxation_results = run_relaxation_cases(case_arguments, num_workers)
     batch_elapsed_time = perf_counter() - batch_start_time
 
     for (
@@ -572,7 +733,7 @@ def main():
         print(f"time-per-sweep({elapsed_time/total_sweeps:,} seconds/sweep) ")
 
     print()
-    print(f"Parallel batch wall time: {batch_elapsed_time:.3f} seconds")
+    print(f"Batch wall time: {batch_elapsed_time:.3f} seconds")
 
     # -----------------------------------------------------------------------------
     # Equilibrium-fluctuation experiment
@@ -584,12 +745,13 @@ def main():
     # These are intentionally plain, user-adjustable controls.  In particular,
     # sample_interval_sweeps can later be changed after we study autocorrelation.
 
-    if relax_flag:
+    if equilibrium_sampling_flag:
         equilibration_sweeps = num_sweeps[-1]
         sample_interval_sweeps = 5
-        num_equilibrium_samples = 500
+        num_equilibrium_samples = 2000
         max_recorded_n = 40
         sampling_seed = boltz_seed + 1000
+        # sampling_seed = 3*boltz_seed + 2223
 
         equilibrium_array = boltz_array0.copy()
         print()
@@ -666,6 +828,25 @@ def main():
         print(f"Highest saved n:      {highest_recorded_n}")
         print(f"Maximum overflow:     {equilibrium_overflow.max():,} site(s)")
         print("Data file:            equilibrium_bin_counts.csv")
+
+        # Build the bin-by-bin equilibrium diagnostic directly from the saved
+        # count history.  The function uses the complete saved sampling record
+        # and retains all observed sparse-tail bins.  Any burn-in is therefore
+        # controlled explicitly by equilibration_sweeps above.
+        equilibrium_ratio_fig, equilibrium_ratio_ax = (
+            plot_equilibrium_ratio_diagnostic(
+                equilibrium_counts,
+                equilibrium_sample_sweeps,
+                M,
+                Q,
+                rho,
+                sample_interval_sweeps,
+                cutoff_n=diagnostic_cutoff_n,
+            )
+        )
+        # Display the new equilibrium diagnostic now rather than waiting until
+        # all of the later diagnostic figures have also been constructed.
+        plt.show()
 
     # =============================================================================
     # Diagnostic graphics

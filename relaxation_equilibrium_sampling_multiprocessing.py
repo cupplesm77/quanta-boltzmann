@@ -36,11 +36,14 @@ from time import perf_counter
 boltz_seed = 78781
 
 
+import numpy.typing as npt
+
+
 @njit
 def run_simulation_with_snapshots(
-        boltz_array,
-        snapshot_iterations,
-        seed=boltz_seed,
+        boltz_array: npt.NDArray[np.int64],
+        snapshot_iterations: npt.NDArray[np.int64],
+        seed: int = boltz_seed,
 ):
     """
     Simulate random energy quanta exchange on a 2D lattice with snapshot logging.

@@ -1,100 +1,227 @@
-## Current Model Example
+# Copilot Experiment Examples
 
-As a current example the simulation:
+This guide gives a practical starting configuration for each of the three experiments in `equilibrium_sampling.py`. The examples are deliberately smaller than the main research runs so a reader can confirm that the program works, understand the output, and then scale the experiment deliberately.
 
-- Lattice: 25 x 25
-- Number of sites: M = 625
-- Total quanta: Q = 625
-- Mean occupancy: rho = Q/M = 1
+## Before running an example
 
-The simulation begins from a deliberately low-entropy state: every site contains exactly one quantum. Random exchanges then drive the system toward statistical equilibrium.
+Near the bottom of `equilibrium_sampling.py`, `main()` contains:
 
-An example snapshot sequence at
+```python
+experiment = "equilibrium_sampling"
+```
 
-- 100            Get started
-- M              1 Sweep
-- 10 x M         10 Sweeps
-- 100 M          100 Sweeps
-- 1_000 x M      1000 Sweeps
-- 1_500 x M      1500 Sweeps
-- 2_000 x M      2000 Sweeps
+Set that string to one of:
 
-iterations clearly shows the initial relaxation. By eye, however, the 100,000- and 1,000,000-iteration configurations are difficult to distinguish statistically.
+```text
+"relaxation"
+"equilibrium_sampling"
+"microstate_sampling"
+```
 
-This motivates a quantitative definition of equilibration.
+The detailed parameters for each experiment are located inside its corresponding function:
 
----
+```text
+run_relaxation_experiment()
+run_equilibrium_experiment()
+run_microstate_experiment()
+```
 
-## 1. Measure Time in Sweeps
+Run the selected experiment with:
 
-For a lattice containing M sites, define
+```bash
+python equilibrium_sampling.py
+```
 
-    1 sweep = M attempted updates
+A sweep is `M = Lx * Ly` attempted single-quantum transfers.
 
-For the present 25 x 25 lattice,
+## Example 1: Relaxation toward equilibrium
 
-    1 sweep = 625 iterations
+### Purpose
 
-Thus as an example, snapshots correspond approximately to:
+Use this experiment to watch an initially uniform, low-disorder lattice approach the theoretical geometric occupation distribution. The program records the total-variation distance `D(t)` after every sweep and compares several independent run durations.
 
-| Iterations | Sweeps |
-|---:|---:|
-| 100 | 0.16 |
-| 625 | 1.0 |
-| 6250 | 10 |
-| 62500 | 100 |
-| 625000 | 1,000 |
+### Suggested starter configuration
 
-Using sweeps rather than raw iteration counts will make comparisons between different lattice sizes more meaningful.
+In `run_relaxation_experiment()`, use:
 
----
+```python
+Lx = 100
+Ly = 100
+M = Lx * Ly
+Q = M
+rho = Q / M
 
-## 2. Equilibrium Is Statistical, Not Static
+num_sweeps = [1, 2, 5, 10, 20, 50]
+num_workers = 1
+```
 
-An equilibrium configuration does **not** stop changing.
+Then select:
 
-Individual lattice occupancies continue to fluctuate. What becomes stationary are the statistical properties of the system.
+```python
+experiment = "relaxation"
+```
 
-Therefore:
+### What this run demonstrates
 
-> **Equilibrium means stationary statistics, not a stationary picture.**
+Because `Q = M`, the mean occupation is:
 
-Visual comparison of lattice snapshots is useful for intuition but is not a sufficient test for equilibrium.
+```text
+rho = Q/M = 1
+```
 
----
+The deterministic initial state places one quantum at every site. Each entry in `num_sweeps` starts from that same pristine state but follows an independent random trajectory.
 
-## 3. Track the Occupancy Distribution
+The experiment reports:
 
-Define
+- runtime for each case;
+- `D(0)` and the final `D(t)`;
+- time per sweep; and
+- total batch wall time.
 
-    p_n(t) = N_n(t) / M
+It also displays:
 
-where N_n(t) is the number of sites containing n quanta at time t.
+- the initial lattice and the final lattice from each independent case;
+- one `D(t)` history for each case; and
+- the final occupation-count distribution from the longest run.
 
-For the present system,
+### First questions to ask
 
-    rho = 1
+- Does `D(t)` fall rapidly from the ordered initial condition?
+- At approximately what sweep count does the decline become dominated by finite-system fluctuations?
+- How similar are the final occupation-count distribution and the theoretical geometric distribution?
 
-and the large-system equilibrium prediction is the geometric distribution
+After the serial run works, multiprocessing can be tested by increasing `num_workers`, but it should not exceed the number of relaxation cases being run.
 
-    p_n(eq) = [1 / (1 + rho)] * [rho / (1 + rho)]^n
+## Example 2: Equilibrium occupation-bin sampling
 
-For rho = 1, this reduces to
+### Purpose
 
-    p_n(eq) = 1 / 2^(n+1)
+Use this experiment to discard an explicit equilibration period and then measure equilibrium occupation counts at fixed sweep intervals. It is the appropriate starting point for studying bin means, fluctuations, autocorrelation, effective sample size, and the ratio diagnostic:
 
-Future development should compare the simulated p_n(t) with this theoretical prediction.
+```text
+R_n = mean observed N_n / theoretical N_n
+```
 
----
+### Suggested starter configuration
 
-## 4. Define a Distance From Equilibrium
+In `run_equilibrium_experiment()`, use:
 
-A useful single-number measure is the total variation distance
+```python
+Lx = 100
+Ly = 100
+M = Lx * Ly
+Q = M
+rho = Q / M
 
-    D(t) = (1/2) * sum_n |p_n(t) - p_n(eq)|
+diagnostic_cutoff_n = 7
+equilibration_sweeps = 50
+sample_interval_sweeps = 5
+num_equilibrium_samples = 500
+max_recorded_n = 30
+```
 
-During relaxation, D(t) should generally decrease.
+Then select:
 
-At equilibrium it will not remain exactly zero because the finite lattice continues to fluctuate. Instead, it should reach a statistically stationary fluctuation level.
+```python
+experiment = "equilibrium_sampling"
+```
 
-Plotting D(t) versus time, preferably on a logarithmic time scale, should provide a quantitative picture of equilibration.
+### What this run demonstrates
+
+The lattice first evolves for `equilibration_sweeps` without saving measurements. The same isolated lattice is then sampled every `sample_interval_sweeps` sweeps.
+
+Each saved observation includes:
+
+- the absolute sweep number;
+- `D_t`;
+- occupation counts `N_0`, `N_1`, ...; and
+- an overflow count for sites above `max_recorded_n`.
+
+The experiment writes:
+
+```text
+equilibrium_bin_counts.csv
+```
+
+It also displays the occupation-bin ratio diagnostic. Values near:
+
+```text
+R_n = 1
+```
+
+indicate agreement between the sampled mean bin count and the geometric equilibrium expectation. Filled markers identify the main bins, while open markers identify the sparse tail beyond `diagnostic_cutoff_n`.
+
+The error bars are ordinary standard errors on the `R_n` scale. They are not corrected for serial autocorrelation.
+
+### First questions to ask
+
+- Are the well-populated low-`n` bins centered near `R_n = 1`?
+- Where does the high-`n` tail become sparse and visibly noisy?
+- Is the chosen sampling interval large enough to reduce strong temporal correlation?
+- Does the overflow count remain acceptably small or zero?
+
+For a longer study, increase `num_equilibrium_samples` before enlarging the lattice. This gives a longer time series while keeping the first analysis manageable.
+
+## Example 3: Small-system microstate sampling
+
+### Purpose
+
+Use this experiment to connect complete finite-system microstates with occupation macrostates and one-site probabilities. The deliberately small system allows repeated visits to individual states to be observed directly.
+
+### Suggested starter configuration
+
+The current values in `run_microstate_experiment()` already form a useful example:
+
+```python
+Lx = 1
+Ly = 5
+M = Lx * Ly
+Q = 3
+
+equilibration_sweeps = 50
+sample_interval_sweeps = 1
+num_samples = 10_000
+```
+
+Then select:
+
+```python
+experiment = "microstate_sampling"
+```
+
+### What this run demonstrates
+
+Each saved sample is the complete flattened lattice microstate. The analysis then reports:
+
+- distinct observed microstates and their frequencies;
+- occupation macrostates `(N_0, N_1, ..., N_Q)` and their frequencies; and
+- observed one-site probabilities `P_n`.
+
+The experiment checks that:
+
+- every saved microstate contains exactly `Q` quanta;
+- all site occupations are nonnegative;
+- every macrostate accounts for all `M` sites;
+- `sum(P_n) = 1`; and
+- the mean occupation reconstructed from `P_n` is `Q/M`.
+
+### First questions to ask
+
+- How many distinct microstates are observed?
+- Which occupation macrostates occur most frequently?
+- How does macrostate frequency reflect the number of compatible microstates?
+- Do the measured `P_n` values reproduce the required normalization and mean occupation?
+
+This experiment is intentionally small. Enlarging `M` or `Q` quickly increases the number of possible microstates and makes the printed state tables less compact.
+
+## Scaling up carefully
+
+Once a starter case runs successfully, change one experimental factor at a time:
+
+1. Increase the number of sweeps or samples.
+2. Increase the lattice dimensions if lower finite-size noise is needed.
+3. Reconsider the equilibration period.
+4. Reconsider the spacing between equilibrium samples.
+5. Preserve the seed and other parameters when making controlled comparisons.
+
+Large lattices, long histories, and multiple worker processes can require substantial memory. The starter configurations are learning and verification cases, not final production settings.

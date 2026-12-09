@@ -6,12 +6,14 @@ when the donor is occupied, one quantum is transferred to a uniformly selected
 receiver. Donor and receiver may be anywhere on the lattice, so the model has
 global (mean-field) rather than nearest-neighbor exchange.
 
-The script performs two complementary experiments:
+The script provides three independent experiments selected in ``main()``:
 
 1. Independent relaxation runs of several durations, recording the
    total-variation distance D(t) after every sweep.
 2. One long equilibrium run, recording occupation-bin counts at fixed sweep
    intervals for later fluctuation and autocorrelation analysis.
+3. A small-system microstate experiment that records complete microstates,
+   constructs occupation macrostates, and measures the one-site probabilities P_n.
 
 Raw equilibrium observations are written to ``equilibrium_bin_counts.csv``.
 Statistical analysis is intentionally kept outside this simulation so these
@@ -165,13 +167,13 @@ def initialize_boltzmann(Q, Lx, Ly):
       lattice.
     """
     # Count the number of oscillators, M = Lx * Ly .
-    M = Lx * Ly
+    M: int = Lx * Ly
 
     # Divide the Q energy quanta among the M oscillators as evenly as possible.
     q, r = divmod(Q, M)
 
     # Give every oscillator q quanta using np.full().
-    boltzmann = np.full((Lx, Ly), q, dtype=np.int64)
+    boltzmann: npt.NDArray[np.int64] = np.full((Lx, Ly), q, dtype=np.int64)
 
     # Spread any remaining quanta approximately uniformly using a flat view.
     if r > 0:
@@ -606,7 +608,11 @@ def run_relaxation_case(case_arguments):
     return case_index, total_sweeps, elapsed_time, boltz_array, distance_data
 
 
-def run_relaxation_cases(case_arguments, num_workers):
+def run_relaxation_cases(case_arguments,
+                         num_workers) -> tuple[int, int, float,
+                                                   npt.NDArray[np.int64],
+                                                   npt.NDArray[np.float64],
+                                                  ]:
     """Run independent relaxation cases serially or with multiple processes.
 
     Parameters
@@ -642,16 +648,13 @@ def run_relaxation_cases(case_arguments, num_workers):
         return list(executor.map(run_relaxation_case, case_arguments))
 
 
-def main():
+def run_relaxation_experiment():
     # =============================================================================
     # User-adjustable experiment configuration
     # =============================================================================
     # Lattice geometry and conserved total. Large defaults are intentional: they
     # suppress finite-size noise but require substantial memory and runtime.
 
-    # Run the long equilibrium-sampling experiment and build its diagnostic.
-    # Set this to False when you want only the independent relaxation cases.
-    equilibrium_sampling_flag = True
 
     # Lattice setup
     Lx = 600
@@ -660,17 +663,12 @@ def main():
     Q = M
     rho = Q / M        # density rho = Q/M = 1
 
-    # User-selected visual cutoff for the equilibrium ratio diagnostic.  For a
-    # significant lattice (our present working threshold is M >= 250,000), n = 7
-    # is the provisional default.  Keep it user-adjustable because the useful
-    # boundary will be tested experimentally and small lattices have stronger
-    # finite-size fluctuations.
-    diagnostic_cutoff_n = 7
 
     # Each value is now an independent relaxation experiment.
     # num_sweeps = [1, 2, 100, 1000, 10_000, 100_000]
     # num_sweeps = [1, 2, 10, 100, 10_000, 1_000_000]
     num_sweeps = [1, 2, 5, 10, 20, 50]
+    # num_sweeps = [50]
     # num_sweeps = [1, 2, 5, 10, 15, 25, 50, 100]
     # num_sweeps = [1, 5, 25, 50, 70, 100]
     # num_sweeps = [25, 25, 25, 25, 25, 25]
@@ -712,13 +710,7 @@ def main():
     relaxation_results = run_relaxation_cases(case_arguments, num_workers)
     batch_elapsed_time = perf_counter() - batch_start_time
 
-    for (
-            case_index,
-            total_sweeps,
-            elapsed_time,
-            boltz_array,
-            distance_data,
-    ) in relaxation_results:
+    for (_, total_sweeps, elapsed_time, boltz_array, distance_data,) in relaxation_results:
         run_times.append(elapsed_time)
         final_snapshots.append(boltz_array)
         distance_histories.append(distance_data)
@@ -735,132 +727,13 @@ def main():
     print()
     print(f"Batch wall time: {batch_elapsed_time:.3f} seconds")
 
-    # -----------------------------------------------------------------------------
-    # Equilibrium-fluctuation experiment
-    # -----------------------------------------------------------------------------
-    # Keep this experiment independent of the relaxation/snapshot cases above.
-    # Begin again from the same pristine low-entropy state, allow the lattice to
-    # equilibrate, and only then start collecting N_n measurements.
-    #
-    # These are intentionally plain, user-adjustable controls.  In particular,
-    # sample_interval_sweeps can later be changed after we study autocorrelation.
-
-    if equilibrium_sampling_flag:
-        equilibration_sweeps = num_sweeps[-1]
-        sample_interval_sweeps = 5
-        num_equilibrium_samples = 2000
-        max_recorded_n = 40
-        sampling_seed = boltz_seed + 1000
-        # sampling_seed = 3*boltz_seed + 2223
-
-        equilibrium_array = boltz_array0.copy()
-        print()
-        print("CHECK: Beginning equilibrium-fluctuation sampling experiment")
-        print(f"Equilibration period: {equilibration_sweeps:,} sweeps")
-        print(f"Sampling interval:    {sample_interval_sweeps:,} sweep(s)")
-        print(f"Samples requested:    {num_equilibrium_samples:,}")
-
-        # start timer
-        sampling_start = perf_counter()
-
-        # run the equilibrium sampling routine
-        (
-            # returns:
-            # boltz_array : numpy.ndarray
-            # sweep_numbers : numpy.ndarray
-            # distances : numpy.ndarray
-            # occupation_history : numpy.ndarray
-            #     Integer array of shape ``(num_samples, max_recorded_n + 1)``.
-            # overflow_history : numpy.ndarray
-            equilibrium_array,                  # Final lattice microstate.
-            equilibrium_sample_sweeps,          # Integer sweep number associated with each saved measurement.
-            equilibrium_sample_distances,       # Total-variation distance D(t) at each saved measurement.
-            equilibrium_counts,                 # Entry ``[i, n]`` is the number of sites with occupation ``n`` in sample ``i``
-            equilibrium_overflow,               # Number of sites above ``max_recorded_n`` in each sample.
-        ) = run_equilibrium_sampling(
-            equilibrium_array,
-            equilibration_sweeps,
-            sample_interval_sweeps,
-            num_equilibrium_samples,
-            sampling_seed,
-            rho,
-            max_recorded_n,
-        )
-        # end timer
-        sampling_elapsed = perf_counter() - sampling_start
-
-        # Conservation checks are kept close to data generation so a corrupted run is
-        # rejected before its measurements are written to disk.
-        assert equilibrium_array.sum() == Q
-        assert equilibrium_array.min() >= 0
-        assert np.all(equilibrium_counts.sum(axis=1) + equilibrium_overflow == M)
-
-        # Write RAW equilibrium observations only.  Statistical comparisons (mean,
-        # variance, Fano factor, autocorrelation, Poisson tests) belong in a separate
-        # analysis program so the simulation remains a clean data-producing engine.
-        #
-        # Trim unused high-n columns while retaining every occupation actually observed
-        # when it lies within max_recorded_n.  The overflow column remains as a guard.
-        occupied_columns = np.where(equilibrium_counts.sum(axis=0) > 0)[0]
-        highest_recorded_n = int(occupied_columns[-1]) if occupied_columns.size else 0
-        counts_to_save = equilibrium_counts[:, :highest_recorded_n + 1]
-
-        output_data = np.column_stack((
-            equilibrium_sample_sweeps,
-            equilibrium_sample_distances,
-            counts_to_save,
-            equilibrium_overflow,
-        ))
-        header_columns = ["sweep", "D_t"]
-        header_columns += [f"N_{n}" for n in range(highest_recorded_n + 1)]
-        header_columns += [f"N_gt_{max_recorded_n}"]
-        np.savetxt(
-            "equilibrium_bin_counts.csv",
-            output_data,
-            delimiter=",",
-            header=",".join(header_columns),
-            comments="",
-            fmt=["%d", "%.12g"] + ["%d"] * (counts_to_save.shape[1] + 1),
-        )
-
-        print(f"Sampling runtime:     {sampling_elapsed:.3f} seconds")
-        print(f"Samples written:      {num_equilibrium_samples:,}")
-        print(f"Highest saved n:      {highest_recorded_n}")
-        print(f"Maximum overflow:     {equilibrium_overflow.max():,} site(s)")
-        print("Data file:            equilibrium_bin_counts.csv")
-
-        # Build the bin-by-bin equilibrium diagnostic directly from the saved
-        # count history.  The function uses the complete saved sampling record
-        # and retains all observed sparse-tail bins.  Any burn-in is therefore
-        # controlled explicitly by equilibration_sweeps above.
-        equilibrium_ratio_fig, equilibrium_ratio_ax = (
-            plot_equilibrium_ratio_diagnostic(
-                equilibrium_counts,
-                equilibrium_sample_sweeps,
-                M,
-                Q,
-                rho,
-                sample_interval_sweeps,
-                cutoff_n=diagnostic_cutoff_n,
-            )
-        )
-        # Display the new equilibrium diagnostic now rather than waiting until
-        # all of the later diagnostic figures have also been constructed.
-        plt.show()
-
     # =============================================================================
     # Diagnostic graphics
     # =============================================================================
     # These plots are exploratory study aids rather than publication-formatted
     # figures. They display spatial relaxation, D(t), and the final count spectrum.
     # Include the pristine initial state before the independently evolved cases.
-    snapshots = np.concatenate(
-        (
-            boltz_array0[np.newaxis, :, :],
-            np.stack(final_snapshots),
-        ),
-        axis=0,
-    )
+    snapshots = np.concatenate((boltz_array0[np.newaxis, :, :], np.stack(final_snapshots) ),axis=0,)
 
     snapshot_labels = ["Initial"] + [f"{n:,} sweeps" for n in num_sweeps]
 
@@ -874,6 +747,7 @@ def main():
         figsize=(20, 4),
         constrained_layout=True,
     )
+    image = None
     for ax, state, label in zip(axes, snapshots, snapshot_labels):
         image = ax.imshow(
             state,
@@ -886,7 +760,11 @@ def main():
         ax.set_title(label)
         ax.set_xlabel("y site")
         ax.set_ylabel("x site")
-    colorbar = fig.colorbar(image, ax=axes, shrink=0.82)
+    if image is None:
+        raise ValueError("No snapshots to plot.")
+    colorbar = fig.colorbar(image,
+                            ax=axes,
+                            shrink=0.82)
     colorbar.set_label("Quanta at site n(x, y)")
     fig.suptitle(f"Independent 2-D relaxation experiments: {Lx} x {Ly}, Q = {Q:,}")
 
@@ -908,8 +786,8 @@ def main():
     fig2.suptitle("Evolution of relaxation toward equilibrium")
 
     # Retain the final particle-count distribution, using the longest independent run.
-    boltz_array = snapshots[-1]
-    counts = np.bincount(boltz_array.ravel())
+    final_state: npt.NDArray[np.int64] = snapshots[-1]
+    counts = np.bincount(final_state.ravel())
     values = np.arange(counts.size)
     # sqrt(N) error bars provide a familiar Poisson counting-noise reference.
     # They are not, by themselves, a proof that equilibrium bin fluctuations are
@@ -938,6 +816,276 @@ def main():
     )
 
     plt.show()
+
+
+
+@njit
+def run_microstate_sampling(
+        boltz_array,
+        equilibration_sweeps,
+        sample_interval_sweeps,
+        num_samples,
+        seed,
+):
+    """Equilibrate a small lattice and save its complete sampled microstates."""
+    if equilibration_sweeps < 0:
+        raise ValueError("equilibration_sweeps must be nonnegative")
+    if sample_interval_sweeps < 1:
+        raise ValueError("sample_interval_sweeps must be at least 1")
+    if num_samples < 1:
+        raise ValueError("num_samples must be at least 1")
+
+    np.random.seed(seed)
+    flat = boltz_array.ravel()
+    M = flat.size
+    microstate_history = np.empty((num_samples, M), dtype=boltz_array.dtype)
+
+    final_sweep = equilibration_sweeps + sample_interval_sweeps * num_samples
+    sample_index = 0
+
+    for sweep in range(1, final_sweep + 1):
+        # Preserve the established dynamics: one sweep is M attempted transfers.
+        for _ in range(M):
+            index1 = np.random.randint(M)
+            if flat[index1] > 0:
+                index2 = np.random.randint(M)
+                if index2 != index1:
+                    flat[index1] -= 1
+                    flat[index2] += 1
+
+        if sweep > equilibration_sweeps and \
+                (sweep - equilibration_sweeps) % sample_interval_sweeps == 0:
+            microstate_history[sample_index, :] = flat
+            sample_index += 1
+
+    return boltz_array, microstate_history
+
+
+def analyze_microstate_history(microstate_history):
+    """Count sampled microstates, occupation macrostates, and observed P_n."""
+    if microstate_history.ndim != 2:
+        raise ValueError("microstate_history must be a two-dimensional array")
+    if microstate_history.shape[0] < 1:
+        raise ValueError("microstate_history must contain at least one sample")
+    if np.any(microstate_history < 0):
+        raise ValueError("microstate_history contains a negative occupation")
+
+    num_samples, M = microstate_history.shape
+    Q_values = microstate_history.sum(axis=1)
+    if not np.all(Q_values == Q_values[0]):
+        raise ValueError("total quanta are not conserved across samples")
+    Q = int(Q_values[0])
+
+    microstates, microstate_counts = np.unique(
+        microstate_history,
+        axis=0,
+        return_counts=True,
+    )
+
+    occupation_history = np.zeros((num_samples, Q + 1), dtype=np.int64)
+    for sample_index, microstate in enumerate(microstate_history):
+        occupation_history[sample_index, :] = np.bincount(
+            microstate,
+            minlength=Q + 1,
+        )
+
+    macrostates, macrostate_counts = np.unique(
+        occupation_history,
+        axis=0,
+        return_counts=True,
+    )
+
+    total_occupation_counts = occupation_history.sum(axis=0)
+    P_n = total_occupation_counts / (num_samples * M)
+
+    # Small, immediate consistency checks for the experimental record.
+    assert microstate_counts.sum() == num_samples
+    assert macrostate_counts.sum() == num_samples
+    assert np.all(occupation_history.sum(axis=1) == M)
+    assert np.all(occupation_history @ np.arange(Q + 1) == Q)
+    assert np.isclose(P_n.sum(), 1.0)
+    assert np.isclose(P_n @ np.arange(Q + 1), Q / M)
+
+    return {
+        "M": M,
+        "Q": Q,
+        "num_samples": num_samples,
+        "microstates": microstates,
+        "microstate_counts": microstate_counts,
+        "macrostates": macrostates,
+        "macrostate_counts": macrostate_counts,
+        "occupation_history": occupation_history,
+        "total_occupation_counts": total_occupation_counts,
+        "P_n": P_n,
+    }
+
+
+def print_microstate_analysis(results):
+    """Print the observed finite-system bookkeeping in compact tables."""
+    num_samples = results["num_samples"]
+
+    print()
+    print("SMALL-SYSTEM MICROSTATE EXPERIMENT")
+    print(f"M = {results['M']} sites")
+    print(f"Q = {results['Q']} quanta")
+    print(f"Samples = {num_samples:,}")
+
+    print()
+    print("Observed microstates")
+    print(f"{'Microstate':>22} {'Count':>10} {'Probability':>14}")
+    print("-" * 48)
+    for state, count in zip(results["microstates"], results["microstate_counts"]):
+        state_label = str(tuple(int(value) for value in state))
+        print(f"{state_label:>22} {count:10d} {count / num_samples:14.8f}")
+
+    print()
+    print("Observed occupation macrostates (N_0, N_1, ..., N_Q)")
+    print(f"{'Macrostate':>22} {'Count':>10} {'Probability':>14}")
+    print("-" * 48)
+    for state, count in zip(results["macrostates"], results["macrostate_counts"]):
+        state_label = str(tuple(int(value) for value in state))
+        print(f"{state_label:>22} {count:10d} {count / num_samples:14.8f}")
+
+    print()
+    print("Observed one-site occupation probabilities")
+    print(f"{'n':>4} {'Site count':>14} {'P_n':>14}")
+    print("-" * 36)
+    for n, (count, probability) in enumerate(zip(
+            results["total_occupation_counts"], results["P_n"]
+    )):
+        print(f"{n:4d} {count:14d} {probability:14.8f}")
+
+
+def run_microstate_experiment():
+    """Run one deliberately small finite-system state-counting experiment."""
+    Lx = 1
+    Ly = 5
+    M = Lx * Ly
+    Q = 3
+
+    equilibration_sweeps = 50
+    sample_interval_sweeps = 1
+    num_samples = 10_000
+    sampling_seed = boltz_seed + 2000
+
+    boltz_array = initialize_boltzmann(Q, Lx, Ly)
+    initial_total = int(boltz_array.sum())
+
+    final_array, microstate_history = run_microstate_sampling(
+        boltz_array,
+        equilibration_sweeps,
+        sample_interval_sweeps,
+        num_samples,
+        sampling_seed,
+    )
+
+    # Immediate run checks before analysis.
+    assert microstate_history.shape == (num_samples, M)
+    assert np.all(microstate_history.sum(axis=1) == Q)
+    assert microstate_history.min() >= 0
+    assert final_array.sum() == initial_total
+    assert final_array.min() >= 0
+
+    results = analyze_microstate_history(microstate_history)
+    print_microstate_analysis(results)
+
+
+def run_equilibrium_experiment():
+    """Run the long equilibrium occupation-bin sampling experiment by itself."""
+    Lx = 600
+    Ly = 600
+    M = Lx * Ly
+    Q = M
+    rho = Q / M
+
+    diagnostic_cutoff_n = 7
+    equilibration_sweeps = 50
+    sample_interval_sweeps = 5
+    num_equilibrium_samples = 2000
+    max_recorded_n = 40
+    sampling_seed = boltz_seed + 1000
+
+    equilibrium_array = initialize_boltzmann(Q, Lx, Ly)
+
+    print()
+    print("CHECK: Beginning equilibrium-fluctuation sampling experiment")
+    print(f"Equilibration period: {equilibration_sweeps:,} sweeps")
+    print(f"Sampling interval:    {sample_interval_sweeps:,} sweep(s)")
+    print(f"Samples requested:    {num_equilibrium_samples:,}")
+
+    sampling_start = perf_counter()
+    (
+        equilibrium_array,
+        equilibrium_sample_sweeps,
+        equilibrium_sample_distances,
+        equilibrium_counts,
+        equilibrium_overflow,
+    ) = run_equilibrium_sampling(
+        equilibrium_array,
+        equilibration_sweeps,
+        sample_interval_sweeps,
+        num_equilibrium_samples,
+        sampling_seed,
+        rho,
+        max_recorded_n,
+    )
+    sampling_elapsed = perf_counter() - sampling_start
+
+    assert equilibrium_array.sum() == Q
+    assert equilibrium_array.min() >= 0
+    assert np.all(equilibrium_counts.sum(axis=1) + equilibrium_overflow == M)
+
+    occupied_columns = np.where(equilibrium_counts.sum(axis=0) > 0)[0]
+    highest_recorded_n = int(occupied_columns[-1]) if occupied_columns.size else 0
+    counts_to_save = equilibrium_counts[:, :highest_recorded_n + 1]
+    output_data = np.column_stack((
+        equilibrium_sample_sweeps,
+        equilibrium_sample_distances,
+        counts_to_save,
+        equilibrium_overflow,
+    ))
+    header_columns = ["sweep", "D_t"]
+    header_columns += [f"N_{n}" for n in range(highest_recorded_n + 1)]
+    header_columns += [f"N_gt_{max_recorded_n}"]
+    np.savetxt(
+        "equilibrium_bin_counts.csv",
+        output_data,
+        delimiter=",",
+        header=",".join(header_columns),
+        comments="",
+        fmt=["%d", "%.12g"] + ["%d"] * (counts_to_save.shape[1] + 1),
+    )
+
+    print(f"Sampling runtime:     {sampling_elapsed:.3f} seconds")
+    print(f"Samples written:      {num_equilibrium_samples:,}")
+    print(f"Highest saved n:      {highest_recorded_n}")
+    print(f"Maximum overflow:     {equilibrium_overflow.max():,} site(s)")
+    print("Data file:            equilibrium_bin_counts.csv")
+
+    plot_equilibrium_ratio_diagnostic(
+        equilibrium_counts,
+        equilibrium_sample_sweeps,
+        M,
+        Q,
+        rho,
+        sample_interval_sweeps,
+        cutoff_n=diagnostic_cutoff_n,
+    )
+    plt.show()
+
+
+def main():
+    # Change only this line to choose the experiment to run.
+    experiment = "equilibrium_sampling"
+
+    if experiment == "relaxation":
+        run_relaxation_experiment()
+    elif experiment == "equilibrium_sampling":
+        run_equilibrium_experiment()
+    elif experiment == "microstate_sampling":
+        run_microstate_experiment()
+    else:
+        raise ValueError(f"Unknown experiment: {experiment}")
 
 
 if __name__ == "__main__":

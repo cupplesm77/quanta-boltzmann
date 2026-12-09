@@ -27,3 +27,4 @@ equilibrium_bin_counts.csv
 # Optional locally saved plot output
 *.png
 *.pdf
+/plots/

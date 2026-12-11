@@ -472,8 +472,8 @@ def plot_equilibrium_ratio_diagnostic(
     """Plot the observed/theoretical equilibrium count ratio by occupation bin.
 
     The diagnostic is R_n = mean(N_n observed) / N_n theoretical, where
-    N_n theoretical = M p_n and p_n is the geometric equilibrium law.  The complete saved equilibrium measurement record is used.  Any desired burn-in
-    is therefore an explicit experiment choice made before sampling begins.
+    N_n theoretical = M p_n and p_n is the geometric equilibrium law.  The complete saved equilibrium measurement
+    record is used.  Any desired burn-inis therefore an explicit experiment choice made before sampling begins.
 
     The cutoff is a visual boundary only.  It does not discard tail data.
     Error bars are ordinary standard errors of the sampled N_n values divided by
@@ -827,7 +827,75 @@ def run_microstate_sampling(
         num_samples,
         seed,
 ):
-    """Equilibrate a small lattice and save its complete sampled microstates."""
+    """
+    Equilibrate a small finite system and record complete sampled microstates.
+
+    The lattice is first allowed to evolve for ``equilibration_sweeps`` without
+    recording any states. After this equilibration period, the same isolated
+    system continues to evolve and its complete microstate is recorded every
+    ``sample_interval_sweeps`` sweeps until ``num_samples`` states have been
+    collected.
+
+    A microstate is the complete specification of the occupation number at
+    every lattice site. For M sites, each stored row therefore has the form
+
+        (n_1, n_2, ..., n_M),
+
+    where n_i is the number of quanta at site i. Since the system is isolated,
+    the total number of quanta is conserved, so every sampled microstate
+    satisfies
+
+        n_1 + n_2 + ... + n_M = Q.
+
+    Parameters
+    ----------
+    boltz_array : numpy.ndarray
+        Initial integer lattice containing the occupation number at each site.
+        The array is modified in place as the system evolves.
+
+    equilibration_sweeps : int
+        Number of complete sweeps performed before microstate sampling begins.
+        These sweeps allow the initially prepared system to approach
+        statistical equilibrium and are not included in the saved history.
+
+    sample_interval_sweeps : int
+        Number of complete sweeps between successive saved microstates.
+        Must be at least 1.
+
+    num_samples : int
+        Number of complete microstates to record after equilibration.
+        Must be at least 1.
+
+    seed : int
+        Random-number seed used for this complete equilibration-and-sampling
+        trajectory.
+
+    Returns
+    -------
+    boltz_array : numpy.ndarray
+        Final lattice microstate after equilibration and all sampling sweeps.
+
+    microstate_history : numpy.ndarray
+        Two-dimensional integer array with shape ``(num_samples, M)``.
+        Each row is one complete sampled microstate of the M-site system.
+
+    Notes
+    -----
+    One sweep consists of M attempted single-quantum transfers, where M is the
+    number of lattice sites. For each attempt, a donor site is selected at
+    random. If it contains at least one quantum, a receiver site is selected
+    at random. If donor and receiver are different sites, one quantum is moved
+    from donor to receiver.
+
+    The transfer rule therefore conserves the total number of quanta Q exactly.
+    Unlike occupation-bin sampling, this experiment preserves the complete
+    site-by-site configuration so that individual finite-system microstates
+    can later be counted directly.
+    """
+
+    # Check the experiment controls before beginning the simulation.
+    # Equilibration may be zero sweeps, but the sampling interval and the
+    # requested number of samples must both be positive.
     if equilibration_sweeps < 0:
         raise ValueError("equilibration_sweeps must be nonnegative")
     if sample_interval_sweeps < 1:
@@ -835,29 +903,96 @@ def run_microstate_sampling(
     if num_samples < 1:
         raise ValueError("num_samples must be at least 1")
 
+    # Seed the random-number generator so that this complete trajectory can be
+    # reproduced exactly when the same starting state and seed are used.
     np.random.seed(seed)
+
+    # View the 2-D lattice as a 1-D sequence of M sites.
+    # ravel() allows us to address sites with a single index while still
+    # operating on the same underlying lattice data.
     flat = boltz_array.ravel()
     M = flat.size
-    microstate_history = np.empty((num_samples, M), dtype=boltz_array.dtype)
 
-    final_sweep = equilibration_sweeps + sample_interval_sweeps * num_samples
+    # Allocate storage for the complete sampled microstates.
+    #
+    # Each ROW corresponds to one sampling time.
+    # Each COLUMN corresponds to one particular lattice site.
+    #
+    # Thus:
+    #
+    #     microstate_history[s, i]
+    #
+    # is the number of quanta at site i in sampled microstate s.
+    microstate_history = np.empty(
+        (num_samples, M),
+        dtype=boltz_array.dtype
+    )
+
+    # The simulation must run through the equilibration period and then far
+    # enough to collect num_samples observations separated by the requested
+    # sampling interval.
+    #
+    # Example:
+    #     equilibration_sweeps = 50
+    #     sample_interval_sweeps = 1
+    #     num_samples = 10,000
+    #
+    # gives a final sweep number of 50 + 1*10,000 = 10,050.
+    final_sweep = (
+        equilibration_sweeps
+        + sample_interval_sweeps * num_samples
+    )
+
+    # Index of the next row of microstate_history to be filled.
     sample_index = 0
 
+    # Evolve one continuous isolated system from its initial state through
+    # equilibration and then through the complete sampling period.
     for sweep in range(1, final_sweep + 1):
-        # Preserve the established dynamics: one sweep is M attempted transfers.
+
+        # One sweep consists of M attempted single-quantum transfers.
+        # The sites are chosen globally rather than as nearest neighbors.
         for _ in range(M):
+
+            # Randomly select a potential donor site.
             index1 = np.random.randint(M)
+
+            # A site can donate one quantum only if it currently has at least
+            # one quantum. An empty donor produces no change in the microstate.
             if flat[index1] > 0:
+
+                # Randomly select the potential receiver site.
                 index2 = np.random.randint(M)
+
+                # If donor and receiver are different sites, transfer exactly
+                # one quantum. Subtracting one here and adding one there keeps
+                # the total energy Q unchanged.
+                #
+                # If both indices identify the same site, no transfer occurs.
                 if index2 != index1:
                     flat[index1] -= 1
                     flat[index2] += 1
 
-        if sweep > equilibration_sweeps and \
-                (sweep - equilibration_sweeps) % sample_interval_sweeps == 0:
+        # During equilibration no states are recorded.
+        #
+        # Once equilibration is complete, save a microstate whenever the
+        # number of sweeps since equilibration is an exact multiple of the
+        # requested sampling interval.
+        if (
+                sweep > equilibration_sweeps
+                and (sweep - equilibration_sweeps)
+                % sample_interval_sweeps == 0
+        ):
+            # Save the COMPLETE state of the system: the occupation number of
+            # every one of the M sites. This is what distinguishes this
+            # experiment from one that records only occupation-bin counts.
             microstate_history[sample_index, :] = flat
+
+            # Advance to the row reserved for the next sampled microstate.
             sample_index += 1
 
+    # Return both the system's final state and the complete collection of
+    # microstates that will subsequently be counted and analyzed.
     return boltz_array, microstate_history
 
 
@@ -959,7 +1094,7 @@ def print_microstate_analysis(results):
 def run_microstate_experiment():
     """Run one deliberately small finite-system state-counting experiment."""
     Lx = 1
-    Ly = 5
+    Ly = 4
     M = Lx * Ly
     Q = 3
 
@@ -1076,7 +1211,7 @@ def run_equilibrium_experiment():
 
 def main():
     # Change only this line to choose the experiment to run.
-    experiment = "equilibrium_sampling"
+    experiment = "microstate_sampling"
 
     if experiment == "relaxation":
         run_relaxation_experiment()

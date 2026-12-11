@@ -997,50 +997,324 @@ def run_microstate_sampling(
 
 
 def analyze_microstate_history(microstate_history):
-    """Count sampled microstates, occupation macrostates, and observed P_n."""
+    """
+    Analyze sampled microstates using finite-system state counting.
+
+    This routine takes the complete microstate record produced by
+    ``run_microstate_sampling()`` and converts it into several related
+    statistical descriptions of the sampled finite system.
+
+    Each row of ``microstate_history`` is one complete microstate,
+
+        (n_1, n_2, ..., n_M),
+
+    where n_i is the number of quanta at site i. From this record the
+    routine determines:
+
+    1. The distinct microstates that were observed and how many times
+       each occurred.
+
+    2. The occupation macrostate associated with every sampled microstate.
+       An occupation macrostate has the form
+
+           (N_0, N_1, ..., N_Q),
+
+       where N_n is the number of sites containing exactly n quanta.
+
+    3. The distinct occupation macrostates that were observed and their
+       frequencies.
+
+    4. The total number of site observations associated with each
+       occupation number n.
+
+    5. The observed one-site occupation probabilities P_n.
+
+    Parameters
+    ----------
+    microstate_history : numpy.ndarray
+        Two-dimensional integer array with shape ``(num_samples, M)``.
+        Each row contains one complete sampled microstate of the M-site
+        system. All rows must contain nonnegative occupations and must
+        have the same total number of quanta Q.
+
+    Returns
+    -------
+    dict
+        Dictionary containing the analyzed finite-system bookkeeping:
+
+        M : int
+            Number of lattice sites.
+
+        Q : int
+            Conserved total number of quanta.
+
+        num_samples : int
+            Number of sampled microstates.
+
+        microstates : numpy.ndarray
+            Distinct microstates observed in the sample.
+
+        microstate_counts : numpy.ndarray
+            Number of times each distinct microstate was observed.
+
+        macrostates : numpy.ndarray
+            Distinct occupation macrostates observed in the sample.
+            Each row has the form ``(N_0, N_1, ..., N_Q)``.
+
+        macrostate_counts : numpy.ndarray
+            Number of times each distinct occupation macrostate was observed.
+
+        occupation_history : numpy.ndarray
+            Integer array with shape ``(num_samples, Q + 1)``.
+            Row s contains the occupation macrostate corresponding to
+            sampled microstate s.
+
+        total_occupation_counts : numpy.ndarray
+            Total number of site observations having occupation
+            n = 0, 1, ..., Q across the complete sample.
+
+        P_n : numpy.ndarray
+            Observed one-site occupation probabilities. ``P_n[n]`` is the
+            fraction of all sampled site observations containing exactly
+            n quanta.
+
+    Notes
+    -----
+    This routine does not generate new Monte Carlo states. It performs
+    bookkeeping on the microstates already recorded by the sampling
+    routine.
+
+    The distinction between a microstate and an occupation macrostate is
+    central to the analysis. A microstate specifies which particular site
+    contains each number of quanta, while an occupation macrostate records
+    only how many sites contain 0, 1, 2, ..., Q quanta.
+
+    Different microstates can therefore correspond to the same occupation
+    macrostate.
+
+    Since there are ``num_samples`` sampled states and M sites per sample,
+    there are
+
+        num_samples * M
+
+    total site observations available for estimating the one-site
+    probabilities P_n.
+    """
+
+    # -------------------------------------------------------------------------
+    # Validate the supplied microstate record.
+    # -------------------------------------------------------------------------
+
+    # The history must be two-dimensional because each ROW represents one
+    # sampled microstate and each COLUMN represents one particular lattice site.
     if microstate_history.ndim != 2:
         raise ValueError("microstate_history must be a two-dimensional array")
+
+    # At least one sampled microstate is required before any state counting
+    # or probability calculation can be performed.
     if microstate_history.shape[0] < 1:
         raise ValueError("microstate_history must contain at least one sample")
+
+    # Site occupations represent numbers of energy quanta and therefore
+    # cannot be negative.
     if np.any(microstate_history < 0):
         raise ValueError("microstate_history contains a negative occupation")
 
+    # num_samples is the number of observed microstates.
+    # M is the number of labeled sites in each microstate.
     num_samples, M = microstate_history.shape
+
+    # -------------------------------------------------------------------------
+    # Determine and verify the conserved total number of quanta Q.
+    # -------------------------------------------------------------------------
+
+    # Sum the occupation numbers across each row.
+    #
+    # Q_values[s] is therefore the total number of quanta contained in
+    # sampled microstate s.
     Q_values = microstate_history.sum(axis=1)
+
+    # Because this is an isolated system, every sampled microstate must have
+    # the same total number of quanta. A change in this total would indicate
+    # that energy conservation was violated somewhere in the simulation or
+    # that an invalid history was supplied.
     if not np.all(Q_values == Q_values[0]):
         raise ValueError("total quanta are not conserved across samples")
+
+    # Once conservation has been verified, the total from any one microstate
+    # defines the conserved Q for the complete sampling record.
     Q = int(Q_values[0])
 
+    # -------------------------------------------------------------------------
+    # Count the distinct MICROSTATES observed during the experiment.
+    # -------------------------------------------------------------------------
+
+    # np.unique(..., axis=0) treats each complete ROW as one object.
+    #
+    # Thus two rows are considered the same microstate only when every
+    # site occupation is identical.
+    #
+    # Example:
+    #
+    #     (2, 1, 0, 0)
+    #
+    # and
+    #
+    #     (1, 2, 0, 0)
+    #
+    # are different microstates because the quanta occupy different
+    # labeled sites, even though they have the same occupation counts.
+    #
+    # microstates contains each distinct observed microstate once.
+    # microstate_counts gives the number of sampled occurrences of each.
     microstates, microstate_counts = np.unique(
         microstate_history,
         axis=0,
         return_counts=True,
     )
 
-    occupation_history = np.zeros((num_samples, Q + 1), dtype=np.int64)
+    # -------------------------------------------------------------------------
+    # Convert each sampled microstate into its OCCUPATION MACROSTATE.
+    # -------------------------------------------------------------------------
+
+    # Because the complete system contains only Q quanta, no individual site
+    # can contain more than Q quanta. We therefore need Q + 1 occupation bins:
+    #
+    #     n = 0, 1, 2, ..., Q
+    #
+    # Each row of occupation_history will have the form
+    #
+    #     (N_0, N_1, ..., N_Q),
+    #
+    # where N_n is the number of sites containing exactly n quanta in that
+    # sampled microstate.
+    occupation_history = np.zeros(
+        (num_samples, Q + 1),
+        dtype=np.int64
+    )
+
+    # Examine each sampled microstate separately and count how many sites
+    # have occupation 0, 1, ..., Q.
     for sample_index, microstate in enumerate(microstate_history):
+
+        # np.bincount(microstate) counts occurrences of each integer
+        # occupation number.
+        #
+        # Example:
+        #
+        #     microstate = (2, 1, 0, 0)
+        #
+        # contains:
+        #
+        #     two sites with 0 quanta -> N_0 = 2
+        #     one site  with 1 quantum -> N_1 = 1
+        #     one site  with 2 quanta  -> N_2 = 1
+        #     zero sites with 3 quanta -> N_3 = 0
+        #
+        # so for Q = 3 its occupation macrostate is
+        #
+        #     (N_0, N_1, N_2, N_3) = (2, 1, 1, 0).
+        #
+        # minlength=Q + 1 guarantees that bins are retained even when
+        # no site has a particular occupation number.
         occupation_history[sample_index, :] = np.bincount(
             microstate,
             minlength=Q + 1,
         )
 
+    # -------------------------------------------------------------------------
+    # Count the distinct OCCUPATION MACROSTATES.
+    # -------------------------------------------------------------------------
+
+    # Multiple different microstates may produce the same occupation
+    # macrostate because the macrostate forgets which labeled site contains
+    # which occupation and retains only the numbers N_0, N_1, ..., N_Q.
+    #
+    # np.unique(..., axis=0) therefore finds each distinct observed
+    # occupation macrostate and counts how many sampled microstates belong
+    # to it.
     macrostates, macrostate_counts = np.unique(
         occupation_history,
         axis=0,
         return_counts=True,
     )
 
+    # -------------------------------------------------------------------------
+    # Accumulate occupation counts over the entire sampling history.
+    # -------------------------------------------------------------------------
+
+    # Sum N_n over all sampled microstates.
+    #
+    # total_occupation_counts[n] is therefore the total number of times
+    # a site was observed with exactly n quanta across the complete sample.
+    #
+    # Each sample contains M site observations, so the complete experiment
+    # contains
+    #
+    #     num_samples * M
+    #
+    # individual site observations.
     total_occupation_counts = occupation_history.sum(axis=0)
+
+    # Convert the accumulated site counts into observed one-site
+    # probabilities.
+    #
+    # P_n[n] answers the question:
+    #
+    #     "If a site observation is selected from the complete sampled
+    #      record, what fraction of those observations contained exactly
+    #      n quanta?"
+    #
+    # Since total_occupation_counts[n] counts the observations in bin n
+    # and num_samples * M is the total number of site observations,
+    #
+    #     P_n = total occupation count for n / total site observations.
     P_n = total_occupation_counts / (num_samples * M)
 
-    # Small, immediate consistency checks for the experimental record.
-    assert microstate_counts.sum() == num_samples
-    assert macrostate_counts.sum() == num_samples
-    assert np.all(occupation_history.sum(axis=1) == M)
-    assert np.all(occupation_history @ np.arange(Q + 1) == Q)
-    assert np.isclose(P_n.sum(), 1.0)
-    assert np.isclose(P_n @ np.arange(Q + 1), Q / M)
+    # -------------------------------------------------------------------------
+    # Immediate consistency checks for the experimental bookkeeping.
+    # -------------------------------------------------------------------------
 
+    # Every sampled microstate must appear exactly once in the accounting,
+    # so the counts of the distinct microstates must sum to num_samples.
+    assert microstate_counts.sum() == num_samples
+
+    # Similarly, every sampled microstate belongs to exactly one occupation
+    # macrostate, so the macrostate counts must also sum to num_samples.
+    assert macrostate_counts.sum() == num_samples
+
+    # For each sampled state, N_0 + N_1 + ... + N_Q must equal M because
+    # every one of the M lattice sites belongs to exactly one occupation bin.
+    assert np.all(occupation_history.sum(axis=1) == M)
+
+    # For each sampled state, the occupation macrostate must also reproduce
+    # the conserved number of quanta:
+    #
+    #     0*N_0 + 1*N_1 + 2*N_2 + ... + Q*N_Q = Q.
+    #
+    # The matrix multiplication performs this weighted sum for every row
+    # of occupation_history at once.
+    assert np.all(
+        occupation_history @ np.arange(Q + 1) == Q
+    )
+
+    # P_n is a probability distribution, so its probabilities must sum to 1.
+    assert np.isclose(P_n.sum(), 1.0)
+
+    # The mean number of quanta per site calculated from P_n must equal
+    # the conserved density:
+    #
+    #     <n> = sum(n * P_n) = Q / M.
+    #
+    # This provides an additional check connecting the one-site probability
+    # distribution back to the conserved total energy of the system.
+    assert np.isclose(
+        P_n @ np.arange(Q + 1),
+        Q / M
+    )
+
+    # Package all related results together so the printing routine or later
+    # analysis can use the same internally consistent bookkeeping record.
     return {
         "M": M,
         "Q": Q,
@@ -1056,56 +1330,240 @@ def analyze_microstate_history(microstate_history):
 
 
 def print_microstate_analysis(results):
-    """Print the observed finite-system bookkeeping in compact tables."""
+    """
+    Print the finite-system microstate analysis in three compact tables.
+
+    The supplied results are produced by ``analyze_microstate_history()``.
+    This routine does not perform additional statistical analysis. Its purpose
+    is to present the already-computed bookkeeping at three related levels:
+
+    1. Individual microstates and their observed probabilities.
+    2. Occupation macrostates and their observed probabilities.
+    3. One-site occupation counts and the corresponding probabilities P_n.
+
+    Parameters
+    ----------
+    results : dict
+        Analysis dictionary returned by ``analyze_microstate_history()``.
+        It contains the system size M, conserved number of quanta Q, number
+        of samples, observed microstates and macrostates with their counts,
+        and accumulated one-site occupation counts and probabilities.
+
+    Returns
+    -------
+    None
+        Results are written directly to standard output.
+
+    Notes
+    -----
+    The displayed microstate and macrostate probabilities are empirical
+    frequencies:
+
+        observed probability = count / number of sampled microstates
+
+    The displayed P_n values are one-site occupation probabilities calculated
+    earlier by ``analyze_microstate_history()`` from all sampled site
+    observations.
+    """
+
+    # Every observed microstate and macrostate probability is normalized by
+    # the total number of sampled microstates.
     num_samples = results["num_samples"]
 
+    # -------------------------------------------------------------------------
+    # Experiment identification and basic finite-system parameters.
+    # -------------------------------------------------------------------------
     print()
     print("SMALL-SYSTEM MICROSTATE EXPERIMENT")
     print(f"M = {results['M']} sites")
     print(f"Q = {results['Q']} quanta")
     print(f"Samples = {num_samples:,}")
 
+    # -------------------------------------------------------------------------
+    # Table 1: observed MICROSTATES.
+    # -------------------------------------------------------------------------
+    #
+    # Each row identifies one complete site-by-site configuration and reports
+    # how often it appeared in the sampled history.
+    #
+    # The observed probability of a microstate is simply
+    #
+    #     count / num_samples.
+    #
+    # In the microcanonical comparison, these individual microstate
+    # probabilities are the quantities expected to approach equal values
+    # as the sampling record becomes sufficiently representative.
     print()
     print("Observed microstates")
     print(f"{'Microstate':>22} {'Count':>10} {'Probability':>14}")
     print("-" * 48)
-    for state, count in zip(results["microstates"], results["microstate_counts"]):
-        state_label = str(tuple(int(value) for value in state))
-        print(f"{state_label:>22} {count:10d} {count / num_samples:14.8f}")
 
+    for state, count in zip(
+            results["microstates"],
+            results["microstate_counts"]
+    ):
+        # Convert the NumPy row into an ordinary tuple for compact,
+        # readable output such as (2, 1, 0, 0).
+        state_label = str(tuple(int(value) for value in state))
+
+        # count / num_samples is the empirical probability of observing
+        # this particular complete microstate.
+        print(
+            f"{state_label:>22} "
+            f"{count:10d} "
+            f"{count / num_samples:14.8f}"
+        )
+
+    # -------------------------------------------------------------------------
+    # Table 2: observed OCCUPATION MACROSTATES.
+    # -------------------------------------------------------------------------
+    #
+    # Each macrostate has the form
+    #
+    #     (N_0, N_1, ..., N_Q),
+    #
+    # where N_n is the number of sites containing exactly n quanta.
+    #
+    # Different labeled microstates can belong to the same occupation
+    # macrostate. The macrostate frequency therefore combines all sampled
+    # microstates having the same occupation-number pattern.
     print()
     print("Observed occupation macrostates (N_0, N_1, ..., N_Q)")
     print(f"{'Macrostate':>22} {'Count':>10} {'Probability':>14}")
     print("-" * 48)
-    for state, count in zip(results["macrostates"], results["macrostate_counts"]):
-        state_label = str(tuple(int(value) for value in state))
-        print(f"{state_label:>22} {count:10d} {count / num_samples:14.8f}")
 
+    for state, count in zip(
+            results["macrostates"],
+            results["macrostate_counts"]
+    ):
+        # Convert the occupation-count row into a readable tuple.
+        state_label = str(tuple(int(value) for value in state))
+
+        # This probability is the empirical fraction of sampled microstates
+        # belonging to this occupation macrostate.
+        print(
+            f"{state_label:>22} "
+            f"{count:10d} "
+            f"{count / num_samples:14.8f}"
+        )
+
+    # -------------------------------------------------------------------------
+    # Table 3: observed ONE-SITE occupation probabilities P_n.
+    # -------------------------------------------------------------------------
+    #
+    # total_occupation_counts[n] counts how many individual site observations
+    # contained exactly n quanta over the complete sampled history.
+    #
+    # P_n[n] is the corresponding normalized site probability:
+    #
+    #     P_n = total site observations with n quanta
+    #           --------------------------------------
+    #                    num_samples * M
+    #
+    # These values were calculated in analyze_microstate_history().
     print()
     print("Observed one-site occupation probabilities")
     print(f"{'n':>4} {'Site count':>14} {'P_n':>14}")
     print("-" * 36)
+
     for n, (count, probability) in enumerate(zip(
-            results["total_occupation_counts"], results["P_n"]
+            results["total_occupation_counts"],
+            results["P_n"]
     )):
         print(f"{n:4d} {count:14d} {probability:14.8f}")
 
 
 def run_microstate_experiment():
-    """Run one deliberately small finite-system state-counting experiment."""
+    """
+    Run the deliberately small finite-system microstate experiment.
+
+    This routine coordinates the complete small-system experiment. It defines
+    a system small enough that its allowed microstates can also be enumerated
+    and counted by hand, initializes the lattice, generates an equilibrium
+    microstate sampling history, verifies basic physical and bookkeeping
+    constraints, analyzes the sampled states, and prints the results.
+
+    The current experiment uses
+
+        M = 4 sites
+        Q = 3 quanta
+
+    so the sampled numerical results can be compared directly with exact
+    finite-system state counting.
+
+    The experiment proceeds through four conceptual stages:
+
+    1. Define and initialize the small isolated system.
+    2. Equilibrate and sample complete microstates.
+    3. Verify conservation and validity of the sampled history.
+    4. Analyze and print microstate, macrostate, and one-site statistics.
+
+    Returns
+    -------
+    None
+        The routine prints the completed statistical analysis directly.
+
+    Notes
+    -----
+    The purpose of this experiment is not to approximate a large-system
+    limit. Its deliberately small size makes complete microstate bookkeeping
+    transparent and allows Monte Carlo sampling results to be compared with
+    exact hand enumeration.
+    """
+
+    # -------------------------------------------------------------------------
+    # Small-system experiment configuration.
+    # -------------------------------------------------------------------------
+
+    # Use four labeled lattice sites arranged as a 1 x 4 array.
+    #
+    # The geometry is simply the storage representation for this experiment;
+    # the Monte Carlo transfer rule allows global exchange between any sites.
     Lx = 1
     Ly = 4
     M = Lx * Ly
+
+    # Fix the conserved total number of energy quanta.
     Q = 3
 
+    # Allow the initially prepared system to evolve before observations are
+    # collected. These equilibration sweeps are not included in the sample.
     equilibration_sweeps = 50
+
+    # After equilibration, save one complete microstate after every sweep.
     sample_interval_sweeps = 1
+
+    # Collect enough observations to compare sampled frequencies with the
+    # exact finite-system probabilities while still keeping the experiment
+    # computationally trivial.
     num_samples = 10_000
+
+    # Use a fixed seed distinct from the other experiments so this sampling
+    # trajectory is reproducible and independent of their seed choices.
     sampling_seed = boltz_seed + 2000
 
+    # -------------------------------------------------------------------------
+    # Construct the initial finite system.
+    # -------------------------------------------------------------------------
+
+    # initialize_boltzmann() creates the deterministic starting lattice while
+    # preserving the required total number Q of quanta.
     boltz_array = initialize_boltzmann(Q, Lx, Ly)
+
+    # Save the initial total so the final sampled system can be checked
+    # explicitly for conservation.
     initial_total = int(boltz_array.sum())
 
+    # -------------------------------------------------------------------------
+    # Equilibrate the system and collect complete microstates.
+    # -------------------------------------------------------------------------
+
+    # run_microstate_sampling() evolves one continuous isolated system.
+    #
+    # After the equilibration period, each saved row of microstate_history
+    # contains the complete site-by-site state
+    #
+    #     (n_1, n_2, ..., n_M).
     final_array, microstate_history = run_microstate_sampling(
         boltz_array,
         equilibration_sweeps,
@@ -1114,14 +1572,44 @@ def run_microstate_experiment():
         sampling_seed,
     )
 
-    # Immediate run checks before analysis.
+    # -------------------------------------------------------------------------
+    # Immediate consistency checks before statistical analysis.
+    # -------------------------------------------------------------------------
+
+    # The sampling routine should have produced exactly num_samples complete
+    # observations, each containing all M lattice sites.
     assert microstate_history.shape == (num_samples, M)
+
+    # Every recorded microstate must contain exactly the conserved total Q.
     assert np.all(microstate_history.sum(axis=1) == Q)
+
+    # Occupation numbers represent numbers of quanta and therefore cannot
+    # become negative.
     assert microstate_history.min() >= 0
+
+    # Verify that the final lattice still contains exactly the same total
+    # number of quanta as the initial lattice.
     assert final_array.sum() == initial_total
+
+    # The final state must also contain no negative occupations.
     assert final_array.min() >= 0
 
+    # -------------------------------------------------------------------------
+    # Analyze the sampled history.
+    # -------------------------------------------------------------------------
+
+    # Convert the raw sequence of complete microstates into the related
+    # bookkeeping quantities:
+    #
+    #     distinct microstates and their frequencies,
+    #     occupation macrostates and their frequencies,
+    #     accumulated occupation counts,
+    #     and observed one-site probabilities P_n.
     results = analyze_microstate_history(microstate_history)
+
+    # -------------------------------------------------------------------------
+    # Present the completed finite-system analysis.
+    # -------------------------------------------------------------------------
     print_microstate_analysis(results)
 
 

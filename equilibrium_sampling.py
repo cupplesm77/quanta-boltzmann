@@ -1531,12 +1531,12 @@ def run_microstate_experiment():
     equilibration_sweeps = 50
 
     # After equilibration, save one complete microstate after every sweep.
-    sample_interval_sweeps = 1
+    sample_interval_sweeps = 2
 
     # Collect enough observations to compare sampled frequencies with the
     # exact finite-system probabilities while still keeping the experiment
     # computationally trivial.
-    num_samples = 10_000
+    num_samples = 50_000
 
     # Use a fixed seed distinct from the other experiments so this sampling
     # trajectory is reproducible and independent of their seed choices.

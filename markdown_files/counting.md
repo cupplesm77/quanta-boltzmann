@@ -1,6 +1,7 @@
-Counting Methods for Statistical Mechanics
-Introduction
-Many counting problems in statistical mechanics become difficult not because the arithmetic is difficult, but because several different questions must be answered before selecting the correct counting formula.
+# Counting Methods for Statistical Mechanics
+## Introduction
+Many counting problems in statistical mechanics become difficult not because the arithmetic is difficult, but 
+because several different questions must be answered before selecting the correct counting formula.
 
 Terms such as
 
@@ -10,15 +11,17 @@ distinguishable and indistinguishable objects,
 permutations,
 combinations,
 and multinomial coefficients
+
 describe related but different counting situations.
 
 A reliable approach is therefore:
 
 Do not begin by looking for a formula. First determine exactly what is being counted.
 
-Once the nature of the objects, containers, and restrictions has been identified, the appropriate counting method usually becomes much clearer.
+Once the nature of the objects, containers, and restrictions has been identified, the appropriate counting method 
+ usually becomes much clearer.
 
-A Systematic Counting Procedure
+## A Systematic Counting Procedure
 Before applying any counting formula, answer the following questions.
 
 Step 1: What exactly am I counting?
@@ -29,7 +32,8 @@ the microstates belonging to one particular macrostate,
 selections of objects,
 arrangements of objects,
 or ordered sequences.
-This question should come first because different counting problems involving the same physical system can require completely different formulas.
+This question should come first because different counting problems involving the same physical system can 
+ require completely different formulas.
 
 Step 2: Are the objects distinguishable?
 Ask whether exchanging two objects creates a new state.
@@ -68,6 +72,7 @@ For the present QB model:
 empty lattice sites are allowed,
 multiple quanta may occupy the same site,
 and the only overall restriction is conservation of the total number of quanta.
+
 Step 5: Does order matter?
 This question often determines whether permutations or combinations are appropriate.
 
@@ -77,7 +82,7 @@ Instead ask:
 
 Would changing the order or assignment create a genuinely different state?
 
-The Current QB Example
+## The Current QB Example
 Consider the finite system
 
 Q = 3 quanta
@@ -90,7 +95,7 @@ A site may contain zero or more quanta.
 
 The total number of quanta is conserved.
 
-Therefore every microstate satisfies
+Therefore, every microstate satisfies
 
 n_1 + n_2 + n_3 + n_4 = 3
 with
@@ -98,7 +103,7 @@ with
 n_i >= 0
 Two important but different counting questions can now be asked.
 
-Problem A: How Many Total Microstates Exist?
+## Problem A: How Many Total Microstates Exist?
 We want to count all nonnegative integer solutions of
 
 n_1 + n_2 + ... + n_M = Q
@@ -123,14 +128,15 @@ Omega = C(3 + 4 - 1, 3)
       = C(6,3)
 
       = 20
-Therefore the system has exactly
+
+Therefore, the system has exactly
 
 Omega = 20
 accessible microstates.
 
 This agrees with direct hand enumeration.
 
-Mental Trigger for Stars and Bars
+## Mental Trigger for Stars and Bars
 When the problem says, in effect,
 
 Distribute Q indistinguishable objects among M distinguishable boxes, allowing zero or more objects in each box,
@@ -144,12 +150,16 @@ For the QB problem:
 stars represent quanta,
 boxes represent labeled lattice sites,
 and bars separate the occupations of neighboring boxes in the counting representation.
-Problem B: How Many Microstates Belong to One Specified Macrostate?
+
+## Problem B: How Many Microstates Belong to One Specified Macrostate?
 Now suppose the occupation macrostate is already known.
 
-An occupation macrostate is written
+An occupation macrostate is identified here by its **Lattice Site Quanta Occupation Histogram (LSQOH, or OH for short)**. The OH records how many sites have each occupation number, without retaining which labeled sites have those occupations.
 
-(N_0, N_1, ..., N_Q)
+Write the OH as
+
+`OH = (N_0, N_1, ..., N_Q)`
+
 where
 
 N_0 = number of sites containing 0 quanta
@@ -173,9 +183,11 @@ How can three quanta be distributed among four sites?
 
 Instead, we are asking:
 
-Given this occupation pattern, how many ways can these occupations be assigned to the four distinguishable lattice sites?
+Given this occupation histogram, how many ways can these occupations be assigned to the four 
+distinguishable lattice sites?
 
 This is a multinomial counting problem.
+See Appendix A.
 
 The multiplicity of the macrostate is
 
@@ -194,31 +206,71 @@ Therefore this occupation macrostate contains 12 distinct microstates.
 
 This again agrees with direct hand enumeration.
 
-Applying the Multiplicity Formula to All Three Macrostates
-For the current Q = 3, M = 4 system, there are three possible occupation macrostates.
+## Why the OH identifies a macrostate: M = 7, Q = 7
 
-Macrostate 1
+A **microstate** is the complete ordered list of quanta at the seven labeled sites. A **macrostate**, for the 
+occupation-statistics description chosen in this study, is the collection of all microstates having the same OH. 
+Thus, the OH is the identifying signature connecting the microstate description to the macrostate description: 
+it preserves occupation frequencies and discards site labels.
+
+Consider two microstates, each with seven sites and seven quanta:
+
+- `A = (0, 0, 1, 1, 1, 2, 2)`
+- `B = (0, 1, 1, 1, 1, 1, 2)`
+
+Both use the occupation values 0, 1, and 2, but **their frequencies differ**:
+
+| Microstate | Sites with 0 | Sites with 1 | Sites with 2 | OH |
+|---|---:|---:|---:|---|
+| A | 2 | 3 | 2 | `(2, 3, 2, 0, 0, 0, 0, 0)` |
+| B | 1 | 5 | 1 | `(1, 5, 1, 0, 0, 0, 0, 0)` |
+
+Both OHs satisfy the constraints:
+
+```text
+sum(N_n) = M = 7
+sum(n * N_n) = Q = 7
+```
+
+Yet A and B belong to **different macrostates** because their OHs differ. Any rearrangement of A's occupations among 
+the seven labeled sites belongs to A's macrostate, and similarly for B.
+
+Their respective multiplicities are:
+
+```text
+W_A = 7! / (2! * 3! * 2!) = 210
+W_B = 7! / (1! * 5! * 1!) = 42
+```
+
+This illustrates the key conceptual order: **define the equivalence of microstates by their OH first; then count the 
+microstates in each resulting macrostate.** The OH is not a new physical law; it is the chosen level of description 
+for this study. If a different set of macroscopic descriptors were chosen, the grouping could change.
+
+## Applying the Multiplicity Formula to All Three Macrostates
+For the current Q = 3, M = 4 system, there are three possible OH-defined macrostates.
+
+**OH 1**
 (1, 3, 0, 0)
 Its multiplicity is
 
 W = 4! / (1! 3! 0! 0!)
-
   = 4
-Macrostate 2
+
+**OH 2**
 (2, 1, 1, 0)
 Its multiplicity is
 
 W = 4! / (2! 1! 1! 0!)
-
   = 12
-Macrostate 3
+
+**OH 3**
 (3, 0, 0, 1)
 Its multiplicity is
 
 W = 4! / (3! 0! 0! 1!)
-
   = 4
-The total number of microsta+tes obtained from the macrostate multiplicities is therefore
+
+The total number of microstates obtained from the macrostate multiplicities is therefore
 
 4 + 12 + 4 = 20
 This agrees exactly with the stars-and-bars result:
@@ -226,7 +278,7 @@ This agrees exactly with the stars-and-bars result:
 Omega = 20
 This agreement provides an important internal consistency check.
 
-Microstate Probability and Macrostate Probability
+## Microstate Probability and Macrostate Probability
 If all accessible microstates have equal a priori probability, then every individual microstate has probability
 
 P(microstate) = 1 / Omega
@@ -250,7 +302,7 @@ Equal probability of accessible microstates does not imply equal probability of 
 
 The probability of a macrostate depends on its multiplicity.
 
-Validity Conditions for an Occupation Macrostate
+## Validity Conditions for an Occupation Macrostate
 Not every arbitrary tuple
 
 (N_0, N_1, ..., N_Q)
@@ -272,8 +324,8 @@ we have
 
 2 + 1 + 1 + 0 = 4
 which correctly gives
-
 M = 4
+
 Condition 2: Count All Quanta
 The occupation counts must also contain exactly Q quanta:
 
@@ -291,7 +343,7 @@ we obtain
 = 3
 Therefore the macrostate satisfies both constraints.
 
-Connection to the QB Code
+## Connection to the QB Code
 These two mathematical constraints are exactly the quantities checked in the microstate-analysis code.
 
 The condition
@@ -312,18 +364,19 @@ They directly express the two physical counting constraints:
 
 Every lattice site must be accounted for.
 Every energy quantum must be accounted for.
-Initial Counting Cheat Sheet
+
+## Initial Counting Cheat Sheet
 Question	Objects	Boxes / Sites	Method	Formula
-How many total QB microstates exist?	Indistinguishable	Distinguishable	Stars and bars	Omega = C(Q+M-1,Q)
+How many total QB microstates exist?	Indistinguishable: Stars	Distinguishable: Bars	Omega = C(Q+M-1,Q)
 How many microstates realize a specified occupation macrostate?	Occupation assignments	Distinguishable	Multinomial	W = M! / product(N_n!)
 What is the probability of one microstate under equal a priori probabilities?	Accessible microstates	—	Microcanonical probability	P = 1/Omega
 What is the probability of a macrostate?	Microstates within that macrostate	—	Multiplicity / total	P = W/Omega
 This table should be expanded as additional types of counting problems are encountered.
 
-Recommended Decision Process
+## Recommended Decision Process
 When encountering a new counting problem, do not immediately search memory for a formula.
 
-Instead work through the following sequence.
+Instead, work through the following sequence.
 
 1. What exactly am I counting?
 All possible states?
@@ -331,7 +384,7 @@ One particular class of states?
 Selections?
 Arrangements?
 Ordered sequences?
-2. Are the objects distinguishable?
+2. Are the objects, such as quanta, distinguishable?
 Yes / No
 3. Are the boxes or sites distinguishable?
 Yes / No
@@ -355,7 +408,7 @@ ask
 
 Once that question is answered correctly, the appropriate formula is often much easier to recognize.
 
-Two Core Formulas for the Present QB Work
+## Two Core Formulas for the Present QB Work
 For the current statistical-mechanics problem, two formulas should be kept clearly separated.
 
 Total Accessible Microstates
@@ -383,11 +436,180 @@ with
 4 + 12 + 4 = 20
 providing the consistency check.
 
-Key Principle
+## Key Principle
 The most useful habit in combinatorial counting is:
 
 Classify first. Calculate second.
 
-Identify the objects, determine whether they are distinguishable, determine whether the containers are distinguishable, identify the occupancy restrictions, and clearly state what constitutes a different outcome.
+Identify the objects, determine whether they are distinguishable, determine whether the containers are distinguishable, 
+identify the occupancy restrictions, and clearly state what constitutes a different outcome.
 
-Only then select the formula.
+Remember:
+What are the objects?
+What are the containers?
+Are the objects distinguishable?
+Are the containers distinguishable?
+What occupancy restrictions apply?
+What constitutes a different outcome?
+Only then choose the formula.
+
+ONLY then select the formula.
+
+
+# Appendix A
+
+# The Multinomial Counting Problem
+
+*A counting principle for statistical mechanics*
+
+## 1. Summary
+
+Suppose `N` **distinguishable objects** are assigned to `k` distinct categories, with specified populations
+
+```text
+n_1 + n_2 + ... + n_k = N
+an example would be distinguishable objects: lattice sites;  distinct categories: number of quanta 0, 1, 2, etc
+another example would be distinguishable objects: boxes; distinct categories: number of balls 0, 1, 2, etc
+```
+
+The number of distinct assignments that preserve these populations is the **multinomial coefficient**:
+
+```text
+W = N! / (n_1! * n_2! * ... * n_k!)
+  = N! / product(n_i!, i = 1 to k)
+```
+
+- `N!` counts orderings of all the distinguishable objects.
+- Each `n_i!` removes orderings within category `i` that do not change category membership.
+- `W` counts distinct assignments consistent with the specified population distribution.
+
+In statistical mechanics, categories may represent energy levels, spin states, or lattice points, etc. 
+ The **population distribution** specifies how many particles occupy each category; the **multiplicity** counts
+ how many microscopic assignments realize it.
+
+## 2. Worked example
+
+Consider five distinguishable particles, `A, B, C, D, E`, assigned to three distinct energy levels with populations
+
+```text
+(n_0, n_1, n_2) = (2, 2, 1)
+```
+
+**Step 1:** Choose two of the five particles for level 0:
+
+```text
+C(5, 2) = 5! / (2! * 3!) = 10
+```
+
+**Step 2:** Choose two of the remaining three particles for level 1:
+
+```text
+C(3, 2) = 3! / (2! * 1!) = 3
+```
+
+**Step 3:** Assign the last particle to level 2: one choice.
+
+By the multiplication principle,
+
+```text
+W = 10 * 3 * 1 = 30
+```
+
+Equivalently,
+
+```text
+W = 5! / (2! * 2! * 1!) = 30
+```
+
+Two example assignments are:
+
+| Energy level | Assignment 1 | Assignment 2 |
+|---|---|---|
+| `epsilon_0` | A, B | A, C |
+| `epsilon_1` | C, D | B, E |
+| `epsilon_2` | E | D |
+
+Both have the same populations, but they are different microscopic assignments. Merely changing the *order in which we list* A and B within the same level does not create a new assignment.
+
+## 3. Derivation
+
+### Method A: Permutations and overcounting
+
+1. Arrange all `N` distinguishable objects in a sequence. There are `N!` such orderings.
+2. Partition each sequence into consecutive blocks of sizes `n_1, n_2, ..., n_k`. Interpret block `i` as category `i`.
+3. Each category assignment appears more than once: the `n_i` objects in block `i` can be reordered in `n_i!` ways without changing category membership.
+4. These internal reorderings are independent, so every distinct assignment is counted exactly `n_1! n_2! ... n_k!` times.
+5. Divide to remove the overcounting:
+
+```text
+W = N! / (n_1! * n_2! * ... * n_k!)
+```
+
+**Key idea:** Count all orderings first, then remove the redundant orderings that leave category membership unchanged.
+
+### Method B: Successive combinations
+
+Choose the members of each category in turn:
+
+```text
+W = C(N, n_1) * C(N - n_1, n_2)
+    * C(N - n_1 - n_2, n_3) * ...
+```
+
+Writing the combinations as factorial ratios produces telescoping cancellation:
+
+```text
+W = [N! / (n_1! * (N - n_1)!)]
+    * [(N - n_1)! / (n_2! * (N - n_1 - n_2)!)] * ...
+  = N! / product(n_i!, i = 1 to k)
+```
+
+Thus, multinomial counting is a sequence of ordinary combination problems.
+
+## 4. Why it matters in statistical mechanics
+
+For `N` distinguishable particles assigned to `k` distinct, nondegenerate energy levels, a population distribution must satisfy
+
+```text
+sum(n_i) = N
+```
+
+If total energy is fixed, it must also satisfy
+
+```text
+sum(n_i * epsilon_i) = E
+```
+
+For an allowed population distribution, its multiplicity is
+
+```text
+W({n_i}) = N! / product(n_i!)
+```
+
+When these counted microstates are equally weighted, the corresponding Boltzmann entropy is
+
+```text
+S = k_B * ln(W)
+```
+
+For the worked example, this gives `S = k_B * ln(30)` for the specified population macrostate under those assumptions.
+
+**Important distinction:** The multinomial coefficient tells us how many microscopic assignments realize a *given* population distribution. It does not by itself determine the equilibrium distribution. That requires the physical constraints and an appropriate probability model.
+
+The simple formula also assumes distinguishable objects, distinct categories, and no additional occupancy restrictions or unaccounted degeneracies. Identical quantum particles require different counting rules.
+
+## 5. References
+
+1. **East Tennessee State University, Section 1.9: Multinomial Coefficients.** [Lecture notes (PDF)](https://faculty.etsu.edu/gardnerr/Intermediate-Prob-Stats/notes-DeGroot4/DeGroot4-1-9.pdf). A useful treatment of successive-combination counting and the general formula.
+2. **Mathematics LibreTexts, Section 23.2: Multinomial Coefficients.** [Read the chapter](https://math.libretexts.org/Bookshelves/Combinatorics_and_Discrete_Mathematics/Elementary_Foundations:_An_Introduction_to_Topics_in_Discrete_Mathematics_%28Sylvestre%29/23:_Binomial_and_multinomial_coefficients/23.02:_Multinomial_Coefficients). Relates combinatorial counting to the multinomial theorem.
+
+## 6. Final takeaway
+
+Given `N` distinguishable objects and specified populations `n_1, ..., n_k` in `k` distinct categories,
+
+```text
+W = N! / (n_1! * n_2! * ... * n_k!)
+```
+
+The formula counts assignments, not permutations *within* a category. In statistical mechanics, it connects a specified macrostate to the number of microscopic assignments that realize it, laying the groundwork for multiplicity, entropy, and equilibrium reasoning.
+

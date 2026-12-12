@@ -67,6 +67,7 @@ multiple objects can occupy a box,
 exactly one object is allowed per box,
 there is a maximum occupation,
 or occupation is otherwise unrestricted.
+
 For the present QB model:
 
 empty lattice sites are allowed,
@@ -154,7 +155,9 @@ and bars separate the occupations of neighboring boxes in the counting represent
 ## Problem B: How Many Microstates Belong to One Specified Macrostate?
 Now suppose the occupation macrostate is already known.
 
-An occupation macrostate is identified here by its **Lattice Site Quanta Occupation Histogram (LSQOH, or OH for short)**. The OH records how many sites have each occupation number, without retaining which labeled sites have those occupations.
+An occupation macrostate is identified here by its **Lattice Site Quanta Occupation Histogram 
+(LSQOH, or OH for short)**. The OH records how many sites have each occupation number, without retaining 
+which labeled sites have those occupations.
 
 Write the OH as
 
@@ -232,6 +235,7 @@ sum(N_n) = M = 7
 sum(n * N_n) = Q = 7
 ```
 
+Why different Macrostates?
 Yet A and B belong to **different macrostates** because their OHs differ. Any rearrangement of A's occupations among 
 the seven labeled sites belongs to A's macrostate, and similarly for B.
 
@@ -358,16 +362,19 @@ The condition
 corresponds to
 
 occupation_history @ np.arange(Q + 1) == Q
+where In NumPy, @ performs matrix multiplication
+assert np.all(occupation_history @ np.arange(Q + 1) == Q)
 Thus the assertions in the Python routine are not merely programming checks.
 
 They directly express the two physical counting constraints:
+
 
 Every lattice site must be accounted for.
 Every energy quantum must be accounted for.
 
 ## Initial Counting Cheat Sheet
 Question	Objects	Boxes / Sites	Method	Formula
-How many total QB microstates exist?	Indistinguishable: Stars	Distinguishable: Bars	Omega = C(Q+M-1,Q)
+How many total QB microstates exist?	Indistinguishable	Distinguishable  Stars & Bars	Omega = C(Q+M-1,Q)
 How many microstates realize a specified occupation macrostate?	Occupation assignments	Distinguishable	Multinomial	W = M! / product(N_n!)
 What is the probability of one microstate under equal a priori probabilities?	Accessible microstates	—	Microcanonical probability	P = 1/Omega
 What is the probability of a macrostate?	Microstates within that macrostate	—	Multiplicity / total	P = W/Omega

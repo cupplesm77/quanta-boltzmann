@@ -1166,7 +1166,8 @@ def analyze_microstate_history(microstate_history):
     # labeled sites, even though they have the same occupation counts.
     #
     # microstates contains each distinct observed microstate once.
-    # microstate_counts gives the number of sampled occurrences of each.
+    # microstate_counts gives the number of sampled occurrences of
+    # each microstate.
     microstates, microstate_counts = np.unique(
         microstate_history,
         axis=0,
@@ -1259,11 +1260,8 @@ def analyze_microstate_history(microstate_history):
     # Convert the accumulated site counts into observed one-site
     # probabilities.
     #
-    # P_n[n] answers the question:
-    #
-    #     "If a site observation is selected from the complete sampled
-    #      record, what fraction of those observations contained exactly
-    #      n quanta?"
+    # P_n[n] is the fraction of all recorded site observations
+    # in which the site contained exactly n quanta.
     #
     # Since total_occupation_counts[n] counts the observations in bin n
     # and num_samples * M is the total number of site observations,
@@ -1378,6 +1376,7 @@ def print_microstate_analysis(results):
     print(f"M = {results['M']} sites")
     print(f"Q = {results['Q']} quanta")
     print(f"Samples = {num_samples:,}")
+    print(f"Sample interval = {results['sample_interval_sweeps']:,} sweep(s)")
 
     # -------------------------------------------------------------------------
     # Table 1: observed MICROSTATES.
@@ -1536,7 +1535,7 @@ def run_microstate_experiment():
     # Collect enough observations to compare sampled frequencies with the
     # exact finite-system probabilities while still keeping the experiment
     # computationally trivial.
-    num_samples = 50_000
+    num_samples = 10_000
 
     # Use a fixed seed distinct from the other experiments so this sampling
     # trajectory is reproducible and independent of their seed choices.
@@ -1610,6 +1609,7 @@ def run_microstate_experiment():
     # -------------------------------------------------------------------------
     # Present the completed finite-system analysis.
     # -------------------------------------------------------------------------
+    results["sample_interval_sweeps"] = sample_interval_sweeps
     print_microstate_analysis(results)
 
 

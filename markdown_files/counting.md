@@ -83,6 +83,76 @@ Instead ask:
 
 Would changing the order or assignment create a genuinely different state?
 
+  ### Recognizing Ordinary Combinations Versus Stars and Bars
+
+  The wording of a physical problem may hide its counting structure. Words such as *choose*, *assign*, and
+  *distribute* are clues, but they do not determine the formula. First define what constitutes one distinct
+  outcome and what restrictions apply. Then ask whether each outcome can be represented uniquely by a selection
+  or by a list of nonnegative occupation numbers.
+
+  **Ordinary combinations: selecting which distinguishable objects have a property**
+
+  Suppose N distinguishable coins occupy labeled positions. Each shows exactly one state: heads or tails.
+  How many configurations have exactly n heads? A configuration is uniquely specified by choosing **which n
+  positions** show heads. All other positions must show tails:
+
+  `C(N, n) = N! / [n! (N - n)!]`
+
+  For four labeled positions and two heads, the six choices of head positions are AB, AC, AD, BC, BD, and CD.
+  The coins need not be physically selected. The *one-to-one correspondence* between configurations and subsets
+  is what justifies the formula.
+
+  The same reasoning applies to a two-state paramagnet with N distinguishable atomic sites. If n dipoles point
+  up and N - n point down, choosing which n sites are up completely fixes the configuration:
+
+  `Omega(N, n) = C(N, n)`
+
+  **Heads and tails, like up and down, are alternative states of each object, not independent items that can
+  be piled onto a site.** Each site has exactly one state. One may loosely say that state labels are
+  "distributed" among sites, but that is a constrained *assignment* problem, not Stars and Bars.
+
+  **Stars and Bars: allocating identical countable units to distinguishable recipients**
+
+  Suppose Q indistinguishable energy quanta are allocated among M labeled lattice sites. Each site can receive
+  zero, one, or several quanta, and all Q quanta must be accounted for. A microstate is the ordered occupation
+  list `(q_1, q_2, ..., q_M)` satisfying
+
+  `q_1 + q_2 + ... + q_M = Q`, with every `q_i >= 0`.
+
+  The number of such lists is
+
+  `Omega(Q, M) = C(Q + M - 1, M - 1) = C(Q + M - 1, Q)`.
+
+  For Q = 3 and M = 4, there are `C(6, 3) = 20` occupation lists. Here the quanta are allocatable units,
+  and multiple units can occupy one site. That is the structural feature absent from the coin and paramagnet
+  examples.
+
+  **A practical recognition test**
+
+  1. **Define one outcome.** Is it a set of labeled objects in a specified state, or a list of amounts at
+     labeled sites?
+  2. **Identify what is being counted.** Are heads/up orientations properties of coins/atoms, or are quanta
+     independently allocatable countable units?
+  3. **Check occupancy restrictions.** Does each labeled object have exactly one of two mutually exclusive
+     states? Or can a recipient hold any nonnegative number of identical units?
+  4. **Find a one-to-one representation.** If choosing n of N labeled objects fixes the entire outcome, use
+     `C(N, n)`. If every outcome corresponds to a nonnegative integer solution of a fixed-sum equation,
+     use Stars and Bars when there are no additional upper bounds.
+  5. **Only then select the formula.** A problem described as a "distribution" is not automatically a
+     Stars and Bars problem.
+
+  | Question | Ordinary combination | Stars and Bars |
+  | --- | --- | --- |
+  | What uniquely specifies an outcome? | Which n of N labeled objects have a property | How Q identical units are allocated to M labeled sites |
+  | Can one site receive multiple counted units? | Not applicable: each object has one state | Yes, with no upper bound |
+  | Typical model | Exactly n heads or up dipoles | Q quanta among M sites |
+  | Count | `C(N, n)` | `C(Q + M - 1, M - 1)` |
+
+  **Important qualification:** A binomial coefficient also appears in the Stars and Bars formula. The
+  distinction is not the notation `C(a, b)` but *what is being chosen*: in ordinary combinations, a subset
+  of labeled objects; in Stars and Bars, the separator positions in an encoding of an allocation. More
+  complicated state-assignment problems can require multinomial coefficients, as discussed in Appendix A.
+
 ## The Current QB Example
 Consider the finite system
 
